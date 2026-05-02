@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BillStatus {
+  DRAFT
+  OPEN
+  FINALIZED
+}
+
+enum RoundingStrategy {
+  CENT
+  NICKEL
+  DOLLAR
+}
+
+enum AdjustmentType {
+  TAX
+  TIP
+  DISCOUNT
+}
+
+enum AdjustmentAllocation {
+  EVEN
+  SUBTOTAL
+  CUSTOM
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  passwordHash String?
+  emailVerified Boolean @default(false)
+  createdAt DateTime @default(now())
+  groups    Group[]  @relation("UserGroups")
+  bills     Bill[]   @relation("UserBills")
+  groupMemberships GroupMember[] @relation("GroupMemberUser")
+  billParticipants BillParticipant[] @relation("UserBillParticipants")
+  friendshipsInitiated Friend[] @relation("FriendUser")
+  friendshipsReceived Friend[] @relation("FriendFriend")
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Friend {
+  id           String       @id @default(cuid())
+  userId       String
+  friendUserId String
+  status       FriendStatus @default(PENDING)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  user   User @relation("FriendUser", fields: [userId], references: [id])
+  friend User @relation("FriendFriend", fields: [friendUserId], references: [id])
+
+  @@unique([userId, friendUserId])
+  @@index([userId])
+  @@index([friendUserId])
+}
+
+model Group {
+  id        String        @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User          @relation("UserGroups", fields: [ownerId], references: [id])
+  members   GroupMember[]
+  bills     Bill[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model GroupMember {
+  id           String    @id @default(cuid())
+  groupId      String
+  userId       String
+  role         GroupRole @default(MEMBER)
+  displayName  String?
+  group        Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user         User      @relation("GroupMemberUser", fields: [userId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([groupId, userId])
+}
+
+model Bill {
+  id                  String            @id @default(cuid())
+  groupId             String?
+  title               String
+  currency            String
+  status              BillStatus        @default(DRAFT)
+  receiptUrl          String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  createdBy           String?
+  payerParticipantId  String?
+  roundingStrategy    RoundingStrategy  @default(CENT)
+
+  group        Group?         @relation(fields: [groupId], references: [id])
+  creator      User?          @relation("UserBills", fields: [createdBy], references: [id])
+  participants BillParticipant[]
+  items        Item[]
+  adjustments  Adjustment[]
+  settlements  Settlement[]
+  receiptItems ReceiptItem[]
+
+  payerParticipant BillParticipant? @relation("BillPayer", fields: [payerParticipantId], references: [id])
+}
+
+model BillParticipant {
+  id            String    @id @default(cuid())
+  billId        String
+  userId        String?
+  displayName   String
+  weight        Float     @default(1)
+  confirmedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  bill          Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  user          User?    @relation("UserBillParticipants", fields: [userId], references: [id])
+  itemShares    ItemShare[]
+  settlementsFrom Settlement[] @relation("SettlementFrom")
+  settlementsTo   Settlement[] @relation("SettlementTo")
+  payerForBills   Bill[]       @relation("BillPayer")
+
+  @@unique([billId, userId])
+  @@index([billId])
+}
+
+model Item {
+  id             String    @id @default(cuid())
+  billId         String
+  name           String
+  unitPriceCents Int
+  quantity       Int       @default(1)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  bill           Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  shares         ItemShare[]
+
+  @@index([billId])
+}
+
+model ItemShare {
+  id              String   @id @default(cuid())
+  itemId          String
+  participantId   String
+  shareWeight     Float    @default(1)
+
+  item            Item             @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  participant     BillParticipant  @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([participantId])
+}
+
+model Adjustment {
+  id           String               @id @default(cuid())
+  billId       String
+  type         AdjustmentType
+  amountCents  Int
+  allocation   AdjustmentAllocation
+  createdAt    DateTime             @default(now())
+
+  bill         Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId])
+}
+
+model Settlement {
+  id                 String   @id @default(cuid())
+  billId             String
+  fromParticipantId  String
+  toParticipantId    String
+  amountCents        Int
+
+  bill     Bill            @relation(fields: [billId], references: [id], onDelete: Cascade)
+  from     BillParticipant @relation("SettlementFrom", fields: [fromParticipantId], references: [id])
+  to       BillParticipant @relation("SettlementTo", fields: [toParticipantId], references: [id])
+
+  @@index([billId])
+  @@index([fromParticipantId])
+  @@index([toParticipantId])
+}
+
+enum ReceiptItemSource {
+  OCR
+  MANUAL
+}
+
+model ReceiptItem {
+  id             String            @id @default(cuid())
+  billId         String
+  name           String
+  unitPriceCents Int
+  quantity       Int               @default(1)
+  source         ReceiptItemSource @default(OCR)
+  applied        Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+
+  bill           Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId])
+}
+

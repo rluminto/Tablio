@@ -1,0 +1,35 @@
+# Dependencies
+node_modules
+**/node_modules
+.pnpm-store
+
+# Build outputs (built inside container)
+dist
+build
+coverage
+test-results
+playwright-report
+
+# Version control & editor
+.git
+.github
+.vscode
+.DS_Store
+
+# Logs & env
+*.log
+.env
+.env.*
+.env.local
+.env.*.local
+
+# Documentation
+*.md
+!packages/*/README.md
+LICENSE
+
+# IDE & OS
+.idea
+*.swp
+*.swo
+Thumbs.db

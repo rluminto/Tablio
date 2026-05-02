@@ -1,0 +1,39 @@
+# Development-only docker-compose for local services
+# Use this for local development with hot-reload
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: tablio-postgres-dev
+    environment:
+      POSTGRES_USER: tablio
+      POSTGRES_PASSWORD: tablio
+      POSTGRES_DB: tablio
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tablio"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  localstack:
+    image: localstack/localstack:3.7
+    container_name: tablio-localstack-dev
+    environment:
+      SERVICES: s3,sqs
+      DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      DEBUG: 1
+    ports:
+      - "4566:4566"
+    volumes:
+      - localstack-dev-data:/var/lib/localstack
+      - ./infra/localstack/init.sh:/etc/localstack/init/ready.d/init.sh
+
+volumes:
+  postgres-dev-data:
+  localstack-dev-data:

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Build and coverage output
+dist
+build
+coverage
+
+# Test artifacts
+test-results
+playwright-report
+
+# Logs
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea
+.vscode

@@ -1,0 +1,28 @@
+import { authResolvers } from "./auth.js";
+import { billResolvers } from "./bill.js";
+import { friendResolvers } from "./friend.js";
+import { groupResolvers } from "./group.js";
+import { subscriptionResolvers } from "./subscription.js";
+
+export const resolvers = {
+  Query: {
+    ...authResolvers.Query,
+    ...billResolvers.Query,
+    ...groupResolvers.Query,
+    ...friendResolvers.Query,
+  },
+  Mutation: {
+    ...authResolvers.Mutation,
+    ...billResolvers.Mutation,
+    ...groupResolvers.Mutation,
+    ...friendResolvers.Mutation,
+  },
+  Subscription: subscriptionResolvers.Subscription,
+  Bill: billResolvers.Bill,
+  Item: billResolvers.Item,
+  ItemShare: billResolvers.ItemShare,
+  Settlement: billResolvers.Settlement,
+  Group: groupResolvers.Group,
+  GroupMember: groupResolvers.GroupMember,
+  Friend: friendResolvers.Friend,
+};

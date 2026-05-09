@@ -115,7 +115,8 @@ jobs:
         run: pnpm --filter @tablio/api run db:generate
 
       - name: Run database migrations
-        run: pnpm --filter @tablio/api prisma migrate deploy
+        working-directory: apps/api
+        run: pnpm exec prisma migrate deploy --schema prisma/schema.prisma
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tablio_test
 
@@ -227,7 +228,8 @@ jobs:
         run: pnpm --filter @tablio/api run db:generate
 
       - name: Run database migrations
-        run: pnpm --filter @tablio/api prisma migrate deploy
+        working-directory: apps/api
+        run: pnpm exec prisma migrate deploy --schema prisma/schema.prisma
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tablio_test
 

@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   api:
-    image: ghcr.io/${GITHUB_REPOSITORY:-your-org/tablio}-api:latest
+    image: ghcr.io/${GITHUB_REPOSITORY:-rluminto/tablio}-api:latest
     container_name: tablio-api-prod
     restart: always
     environment:
@@ -37,7 +37,7 @@ services:
         max-file: "3"
 
   worker:
-    image: ghcr.io/${GITHUB_REPOSITORY:-your-org/tablio}-worker:latest
+    image: ghcr.io/${GITHUB_REPOSITORY:-rluminto/tablio}-worker:latest
     container_name: tablio-worker-prod
     restart: always
     environment:
@@ -58,7 +58,7 @@ services:
         max-file: "3"
 
   web:
-    image: ghcr.io/${GITHUB_REPOSITORY:-your-org/tablio}-web:latest
+    image: ghcr.io/${GITHUB_REPOSITORY:-rluminto/tablio}-web:latest
     container_name: tablio-web-prod
     restart: always
     ports:

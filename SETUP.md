@@ -1,14 +1,12 @@
 # Tablio Setup
 
-This guide gets the MVP running locally with the web app, GraphQL API, worker, Postgres, and LocalStack S3/SQS.
+This guide runs the cleaned demo app locally: React/Vite web, GraphQL API, and PostgreSQL.
 
 ## 1. Install Prerequisites
 
-Install these first:
-
-- Node.js 20 or newer
+- Node.js 22.15 or newer in the Node 22 line
 - pnpm 9.12.1
-- Docker Desktop
+- A PostgreSQL database, either local Postgres or a Neon development branch
 
 On Windows PowerShell, enable pnpm through Corepack:
 
@@ -20,93 +18,74 @@ pnpm --version
 
 ## 2. Install Dependencies
 
-From the project root:
-
 ```powershell
 pnpm install
 ```
 
 The install step also runs Prisma client generation through `scripts/prepare.js`.
 
-## 3. Start Local Infrastructure
-
-Start Postgres and LocalStack:
-
-```powershell
-pnpm docker:dev
-```
-
-This starts:
-
-| Service | URL |
-| --- | --- |
-| Postgres | `localhost:5435` |
-| LocalStack S3/SQS | `http://localhost:4566` |
-
-LocalStack automatically creates the `tablio-receipts` S3 bucket and the `receipt-processing` SQS queue.
-
-## 4. Create Environment Files
-
-Copy the examples:
+## 3. Create Environment Files
 
 ```powershell
 Copy-Item apps/api/.env.example apps/api/.env
-Copy-Item apps/worker/.env.example apps/worker/.env
 Copy-Item apps/web/.env.example apps/web/.env.local
 ```
 
-For local development, the example values are already wired to Docker Compose. For production, replace `JWT_SECRET`, database, S3, SQS, and origin values with real private values.
+Edit `apps/api/.env`:
 
-## 5. Prepare the Database
+```env
+DATABASE_URL=postgresql://user:password@host:5432/tablio?sslmode=require
+JWT_SECRET=dev-secret-change-me
+APP_BASE_URL=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:5173
+EMAIL_DELIVERY=log
+```
 
-Generate Prisma and apply migrations:
+With `EMAIL_DELIVERY=log`, signup verification and password reset links are printed in the API console. Hosted production requires SMTP settings; see [DEMO_DEPLOYMENT.md](DEMO_DEPLOYMENT.md).
+
+Edit `apps/web/.env.local` if your API is not using the default local URL:
+
+```env
+VITE_API_URL=http://localhost:4000/graphql
+```
+
+## 4. Prepare the Database
 
 ```powershell
 pnpm db:generate
 pnpm --filter @tablio/api db:migrate:deploy
 ```
 
-Optional: open Prisma Studio:
+Optional Prisma Studio:
 
 ```powershell
 pnpm db:studio
 ```
 
-## 6. Install Playwright Browser
-
-Do this once before running E2E tests:
-
-```powershell
-pnpm --dir apps/web exec playwright install chromium
-```
-
-## 7. Start the App
-
-Start all development services:
+## 5. Start the App
 
 ```powershell
 pnpm dev
 ```
 
-Then open:
+Open:
 
 - Web app: http://localhost:5173
 - GraphQL API: http://localhost:4000/graphql
 
-Recommended manual smoke test:
+## 6. Manual Smoke Test
 
-1. Open the web app.
-2. Sign up with a test email and password.
-3. Create a bill.
-4. Add friends or participants.
-5. Add a few bill items.
-6. Assign shares.
+1. Sign up with a test email and password.
+2. Create a group.
+3. Add group members.
+4. Create a bill.
+5. Add participants and items.
+6. Assign item shares.
 7. Add tax or tip if needed.
-8. Open the summary and confirm settlements appear.
+8. Publish the bill and review settlements.
+9. Confirm a participant payment on the summary page.
 
-## 8. Verify Everything
-
-Run the full automated check:
+## 7. Verification
 
 ```powershell
 pnpm verify
@@ -115,17 +94,36 @@ pnpm verify
 Or run the pieces separately:
 
 ```powershell
+pnpm audit:prod
+pnpm lint
 pnpm typecheck
-pnpm test
+pnpm --filter @tablio/shared test
+pnpm --filter @tablio/web test -- --run
 pnpm build
-pnpm test:e2e
+pnpm test:e2e:smoke
+pnpm test:a11y
+pnpm test:keyboard
+pnpm test:responsive
+pnpm test:runtime
 ```
 
-E2E tests need Docker services running because they create real users and bills through the API.
+API integration tests require a reachable PostgreSQL database in `DATABASE_URL`:
 
-## 9. Clean Generated Files
+```powershell
+pnpm db:check
+pnpm test:db
+```
 
-Remove build outputs, test reports, and logs:
+The full live E2E flow needs the database migrated and the app able to start:
+
+```powershell
+pnpm --dir apps/web exec playwright install chromium
+pnpm db:check
+pnpm test:e2e:live
+pnpm verify:full
+```
+
+## 8. Clean Generated Files
 
 ```powershell
 pnpm clean
@@ -135,48 +133,14 @@ To also remove installed dependencies:
 
 ```powershell
 pnpm clean:deps
+pnpm install
 ```
-
-After `clean:deps`, run `pnpm install` again.
-
-## 10. Stop or Reset Local Services
-
-Stop Docker services while keeping the local database volume:
-
-```powershell
-pnpm docker:dev:down
-```
-
-Fully reset local database and LocalStack data:
-
-```powershell
-docker compose -f docker-compose.dev.yml down -v
-```
-
-That second command deletes local app data.
 
 ## Troubleshooting
 
-If the API cannot connect to Postgres, confirm Docker Desktop is running and `tablio-postgres-dev` is healthy:
+- If the API cannot connect to Postgres, verify `DATABASE_URL` and SSL settings.
+- If CORS blocks the web app, ensure `ALLOWED_ORIGINS` includes `http://localhost:5173`.
+- If Playwright says the browser is missing, rerun `pnpm --dir apps/web exec playwright install chromium`.
+- If Prisma generation fails on Windows because files are locked, stop `pnpm dev`, then rerun `pnpm db:generate`.
 
-```powershell
-docker ps
-```
-
-If receipt upload or OCR fails, restart LocalStack so the bucket and queue are recreated:
-
-```powershell
-docker compose -f docker-compose.dev.yml restart localstack
-```
-
-If Playwright says the browser is missing, rerun:
-
-```powershell
-pnpm --dir apps/web exec playwright install chromium
-```
-
-If Prisma generation fails on Windows because files are locked, stop `pnpm dev`, then rerun:
-
-```powershell
-pnpm db:generate
-```
+For hosted release and backup notes, see [OPERATIONS.md](OPERATIONS.md).

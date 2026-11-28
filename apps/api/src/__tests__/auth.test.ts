@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { hashPassword, verifyPassword, signToken, verifyToken, normalizeEmail } from "../auth.js";
+import {
+  createAccountToken,
+  hashAccountToken,
+  hashPassword,
+  normalizeEmail,
+  signToken,
+  verifyPassword,
+  verifyToken,
+} from "../auth.js";
 
 describe("auth", () => {
   describe("normalizeEmail", () => {
@@ -19,6 +27,19 @@ describe("auth", () => {
     it("rejects wrong password", async () => {
       const hash = await hashPassword("correct");
       expect(await verifyPassword("wrong", hash)).toBe(false);
+    });
+  });
+
+  describe("account action tokens", () => {
+    it("creates URL-safe reset tokens and hashes them deterministically", () => {
+      const token = createAccountToken();
+      const hash = hashAccountToken(token);
+
+      expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(token.length).toBeGreaterThanOrEqual(32);
+      expect(hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(hashAccountToken(token)).toBe(hash);
+      expect(hashAccountToken(`${token}x`)).not.toBe(hash);
     });
   });
 

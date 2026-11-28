@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@apollo/client";
 import { Check, Mail, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -10,6 +11,7 @@ import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import PageHeader from "../components/ui/PageHeader";
 import { useToast } from "../components/ui/Toast";
+import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import {
   FRIENDS_QUERY,
@@ -38,15 +40,18 @@ interface Friend {
 export default function FriendsPage() {
   useDocumentTitle("Friends");
   const [email, setEmail] = useState("");
+  const { user } = useAuth();
   const { addToast } = useToast();
   const { ask, dialogProps } = useConfirm();
 
-  const { data: friendsData, loading: friendsLoading, refetch: refetchFriends } = useQuery(FRIENDS_QUERY, {
+  const { data: friendsData, loading: friendsLoading, error: friendsError, refetch: refetchFriends } = useQuery(FRIENDS_QUERY, {
     fetchPolicy: "cache-and-network",
+    skip: user?.isDemo,
   });
 
-  const { data: pendingData, refetch: refetchPending } = useQuery(PENDING_REQUESTS_QUERY, {
+  const { data: pendingData, error: pendingError, refetch: refetchPending } = useQuery(PENDING_REQUESTS_QUERY, {
     fetchPolicy: "cache-and-network",
+    skip: user?.isDemo,
   });
 
   const [sendRequest, { loading: sending }] = useMutation(SEND_FRIEND_REQUEST);
@@ -112,6 +117,19 @@ export default function FriendsPage() {
     }
     return friendship.user;
   };
+
+  if (user?.isDemo) {
+    return (
+      <Layout>
+        <EmptyState
+          icon={Users}
+          title="Try splitting with guests"
+          description="Friend requests need a registered account. You can add named guests to any demo group or bill."
+          action={<Link to="/groups" className="empty-action">View demo groups</Link>}
+        />
+      </Layout>
+    );
+  }
 
   return (
     <Layout>
@@ -191,6 +209,15 @@ export default function FriendsPage() {
             </Card>
           )}
 
+          {pendingError && (
+            <Card title="Pending Requests">
+              <div className="error-box compact" role="alert">
+                <p>{pendingError.message}</p>
+                <Button variant="secondary" onClick={() => refetchPending()}>Try again</Button>
+              </div>
+            </Card>
+          )}
+
           <Card
             title="Your Friends"
             badge={<Badge tone="info">{friends.length}</Badge>}
@@ -198,7 +225,13 @@ export default function FriendsPage() {
             {friendsLoading && !friends.length && (
               <LoadingSpinner message="Loading friends..." />
             )}
-            {!friendsLoading && friends.length === 0 && (
+            {friendsError && (
+              <div className="error-box" role="alert">
+                <p>{friendsError.message}</p>
+                <Button variant="secondary" onClick={() => refetchFriends()}>Try again</Button>
+              </div>
+            )}
+            {!friendsError && !friendsLoading && friends.length === 0 && (
               <EmptyState
                 icon={Users}
                 title="No friends yet"

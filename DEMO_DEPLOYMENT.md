@@ -1,0 +1,34 @@
+# Deploy the Tablio demo
+
+One Render web service serves the React app and GraphQL API on the same URL. Neon provides PostgreSQL. The public demo uses private two-hour workspaces with sample groups, items, and settlements.
+
+## Prepare the release
+
+Use Node.js 22.15 or newer in the Node 22 line and pnpm 9.12.1.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm verify
+pnpm test:db
+pnpm test:e2e:live
+```
+
+Run the database checks against a migrated test database. Push the reviewed release branch to the GitHub repository connected to Render. Keep local environment files out of Git.
+
+## Create the database and service
+
+1. Create a Neon project and copy its PostgreSQL connection string with SSL enabled. Use a fresh database for the demo.
+2. In Render, create a Blueprint from the release branch. The repository's `render.yaml` configures the web service, native Node build, Prisma migrations, and readiness check.
+3. Enter the Neon connection string as `DATABASE_URL`. Render generates and retains `JWT_SECRET`.
+4. Deploy. Render supplies the public origin via `RENDER_EXTERNAL_URL`. Set `APP_BASE_URL` explicitly if you switch to a custom domain.
+
+The React build uses `VITE_API_URL=/graphql`. The demo config sets `EMAIL_DELIVERY=disabled` and offers one-click access on the sign-in page. Local development uses `EMAIL_DELIVERY=log`. Registered-account deployment with verification and recovery needs an outbound email provider that supports the host's network.
+
+## Verify the public URL
+
+1. Open `/health` and `/ready`. Both should return HTTP 200 when the app and database are available.
+2. Open `/auth` directly. Select **Try demo account**. Open **Dinner at Juniper**, change a share, and check **Who pays whom**.
+3. Reload the bill URL. It should reopen in the same demo session.
+4. Repeat in a private window. The examples should open with their original values.
+
+The Render free service can sleep during idle periods. Open the demo before an interview so the first request has time to wake it up.

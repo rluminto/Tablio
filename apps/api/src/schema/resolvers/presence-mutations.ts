@@ -6,7 +6,7 @@ import { requireBillAccess } from "../guards.js";
 export const presenceMutations = {
   updatePresence: async (
     _parent: unknown,
-    { billId, participantId }: { billId: string; participantId: string },
+    { billId, participantId, isActive = true }: { billId: string; participantId: string; isActive?: boolean },
     ctx: Context,
   ) => {
     await requireBillAccess(billId, ctx);
@@ -15,7 +15,7 @@ export const presenceMutations = {
     if (!participant || participant.billId !== billId) {
       throw new GraphQLError("Participant not found", { extensions: { code: "NOT_FOUND" } });
     }
-    publishPresence(billId, participantId, participant.displayName, true);
+    publishPresence(billId, participantId, participant.displayName, isActive);
     return true;
   },
 };

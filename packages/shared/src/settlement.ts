@@ -19,8 +19,13 @@ export function optimizeSettlements(
     else if (amount > 0.5) creditors.push({ id, amount });
   });
 
-  creditors.sort((a, b) => (options.preferReceiverId === a.id ? -1 : options.preferReceiverId === b.id ? 1 : b.amount - a.amount));
-  debtors.sort((a, b) => a.amount - b.amount);
+  const compareIds = (a: LedgerEntry, b: LedgerEntry) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  creditors.sort((a, b) => (
+    options.preferReceiverId === a.id ? -1 :
+    options.preferReceiverId === b.id ? 1 :
+    b.amount - a.amount || compareIds(a, b)
+  ));
+  debtors.sort((a, b) => a.amount - b.amount || compareIds(a, b));
 
   const transfers: SettlementTransfer[] = [];
 

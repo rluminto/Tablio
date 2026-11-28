@@ -1,126 +1,102 @@
-# Tablio — Technical Specification
+# Tablio Technical Specification
 
 ## Overview
 
-Tablio is a production-grade, real-time collaborative bill-splitting application. Users can create bills, add items, assign participants with weighted shares, apply adjustments (tax/tip/discount), upload receipt images for OCR extraction, and compute optimized settlements — all in real time via GraphQL subscriptions.
+Tablio is a TypeScript bill-splitting application built as a pnpm monorepo. The cleaned demo ships the core product without Docker, OCR workers, S3, or queue infrastructure.
 
 ## Architecture
 
-Monorepo using pnpm workspaces with four packages:
-
 | Package | Role |
-|---------|------|
-| `apps/api` | GraphQL Yoga 5 server — auth, CRUD, subscriptions, S3 presigned URLs, SQS publishing |
-| `apps/web` | React 18 SPA — Vite 5, Apollo Client 3, Tailwind CSS v4, TypeScript 5.6 |
-| `apps/worker` | SQS consumer — Tesseract.js OCR, sharp image preprocessing, receipt text parsing |
-| `packages/shared` | Pure TypeScript — split math, rounding strategies, settlement optimization |
-
-Supporting infrastructure: Docker multi-stage builds, nginx with security headers, LocalStack (S3 + SQS), GitHub Actions CI.
+| --- | --- |
+| `apps/api` | GraphQL Yoga server for auth, groups, bills, items, settlements, and subscriptions |
+| `apps/web` | React 18 SPA using Vite, Apollo Client, React Router, and TypeScript |
+| `packages/shared` | Pure TypeScript domain logic for split math and settlement optimization |
 
 ## Tech Stack
 
 | Layer | Technology |
-|-------|-----------|
-| Language | TypeScript 5.6 (strict, everywhere) |
-| Frontend | React 18, React Router v6, Apollo Client 3, Tailwind CSS v4.2, lucide-react |
-| Backend | GraphQL Yoga 5, Prisma 5, PostgreSQL 15, Zod validation, bcryptjs, pino logging |
-| Worker | SQS long-polling, sharp (greyscale → normalize → sharpen → binarize), Tesseract.js |
-| Testing | Vitest (117 tests across 16 files) |
-| Tooling | pnpm 9.12, Docker Compose, GitHub Actions |
+| --- | --- |
+| Language | TypeScript 5.6 |
+| Frontend | React 18, React Router v6, Apollo Client 3, lucide-react |
+| Backend | GraphQL Yoga 5, Prisma 5, PostgreSQL, Zod, bcryptjs, pino |
+| Testing | Vitest, Testing Library, Playwright |
+| Tooling | pnpm 9.12, GitHub Actions |
+| Deployment | Vercel web, Render API, Neon Postgres |
 
 ## Data Model
 
 | Table | Description |
-|-------|-------------|
-| `User` | `id`, `email` (unique), `name`, `passwordHash`, `createdAt` |
-| `Friend` | `userId`, `friendId`, `status` (PENDING/ACCEPTED/DECLINED) |
-| `Group` | `id`, `name`, `ownerId` |
-| `GroupMember` | `groupId`, `userId`, `role`, `displayName` |
-| `Bill` | `id`, `groupId?`, `title`, `currency`, `createdById?`, `status`, `receiptUrl?` |
-| `Participant` | `id`, `billId`, `userId?`, `displayName`, `weight` |
-| `Item` | `id`, `billId`, `name`, `unitPriceCents`, `quantity` |
-| `ItemShare` | `itemId`, `participantId`, `shareWeight` |
-| `Adjustment` | `id`, `billId`, `type` (TAX/TIP/DISCOUNT), `amountCents`, `allocation` (EVEN/SUBTOTAL/CUSTOM) |
-| `Settlement` | `id`, `billId`, `fromParticipantId`, `toParticipantId`, `amountCents` |
-| `ReceiptItem` | `id`, `billId`, `name`, `unitPriceCents`, `quantity`, `source` (OCR/MANUAL) |
+| --- | --- |
+| `User` | Account identity, email, name, password hash |
+| `Friend` | Friend request and friendship state |
+| `Group` | Named shared space owned by a user |
+| `GroupMember` | User membership and display name inside a group |
+| `Bill` | Bill title, currency, status, creator, payer, rounding strategy |
+| `BillParticipant` | People included in a bill |
+| `Item` | Bill item with quantity and unit price in cents |
+| `ItemShare` | Participant share weight for an item |
+| `Adjustment` | Tax, tip, or discount allocation |
+| `Settlement` | Computed payment from one participant to another |
 
-## Domain Engine (packages/shared)
+## Domain Engine
 
-Pure, deterministic functions with 37 unit tests:
-
-- `computeSubtotals(items, shares, participants)` — per-participant subtotal based on weighted item shares
-- `allocateAdjustments(subtotals, adjustments)` — distribute tax/tip/discount by subtotal ratio or evenly
-- `applyRounding(amounts, strategy)` — round to cent (default), nickel, or dollar
-- `optimizeSettlements(balances)` — minimize transfer count using greedy balance matching
+- `computeSubtotals(items, shares, participants)` calculates per-participant item subtotals.
+- `allocateAdjustments(subtotals, adjustments)` distributes tax, tip, and discounts.
+- `applyRounding(amounts, strategy)` rounds while preserving totals.
+- `optimizeSettlements(balances)` minimizes the number of transfers.
 
 ## GraphQL API
 
 ### Queries
-`me`, `bill(id)`, `myBills`, `friends`, `myGroups`, `group(id)`, `receiptItems(billId)`
+
+- `health`
+- `me`
+- `bill(id)`
+- `bills(limit, offset)`
+- `friends`
+- `pendingFriendRequests`
+- `groups`
+- `group(id)`
 
 ### Mutations
-`signUp`, `signIn` — JWT-based email/password authentication
-`createBill` (creates draft), `publishBill` (mark draft as open), `updateBill`, `deleteBill`, `finalizeBill`
-`addParticipant`, `updateParticipant`, `removeParticipant`
-`addItem`, `updateItem`, `deleteItem`
-`setItemShares`, `setAdjustments`, `computeSettlement`
-`createReceiptUpload` — returns presigned S3 PUT URL
-`applyReceiptItems`, `dismissReceiptItems`
-`sendFriendRequest`, `respondFriendRequest`, `removeFriend`
-`createGroup`, `addGroupMember`, `removeGroupMember`
+
+- Auth: `signUp`, `signIn`
+- Bills: `createBill`, `updateBill`, `deleteBill`, `publishBill`, `finalizeBill`
+- Participants: `joinBill`, `removeParticipant`, `setPayer`, `confirmParticipant`
+- Items: `addItem`, `updateItem`, `deleteItem`, `setItemParticipants`
+- Adjustments and settlements: `setAdjustments`, `computeSettlement`
+- Friends: `sendFriendRequest`, `respondFriendRequest`, `removeFriend`
+- Groups: `createGroup`, `addGroupMember`, `removeGroupMember`
+- Presence: `updatePresence`
 
 ### Subscriptions
-`billUpdated(billId)` — real-time bill change notifications
 
-### Security
-- JWT authentication with bcryptjs password hashing
-- Authorization guards on all mutations (bill ownership, participant membership)
-- Zod input validation on every mutation
-- CORS restricted to configured origins
-- Rate limiting via nginx
+- `billUpdated(billId)`
+- `presenceUpdated(billId)`
 
-## Worker Pipeline
+## Security
 
-1. Long-polls SQS for `RECEIPT_UPLOADED` messages (with graceful shutdown via AbortController)
-2. Downloads receipt image from S3
-3. Preprocesses with sharp: greyscale → normalize → sharpen → threshold binarize
-4. Runs Tesseract.js OCR to extract text
-5. Parses receipt text into structured line items (name, quantity, price)
-6. Saves `ReceiptItem` rows to database for user review
+- Passwords are hashed with bcryptjs.
+- API requests use JWT bearer auth.
+- GraphQL resolvers use authorization guards before bill/group mutations.
+- Zod validates mutation inputs.
+- CORS is restricted through `ALLOWED_ORIGINS`.
 
-## Frontend Pages
-
-| Route | Page | Description |
-|-------|------|-------------|
-| `/` | Landing | Hero, features overview, sign-in/sign-up CTAs |
-| `/auth` | Auth | Sign in / sign up forms |
-| `/dashboard` | Dashboard | Recent bills (draft/open/finalized), create bill, quick actions |
-| `/bill/:billId` | Bill Detail | Bill contents editor — items, participants, shares, adjustments, receipt upload |
-| `/bill/:billId/summary` | Bill Summary | Final overview — settlement breakdown, confirm payments, finalize bill |
-| `/friends` | Friends | Friend list, send/accept/decline requests |
-| `/groups` | Groups | Group management, group bills |
-
-## Environments
+## Environment Variables
 
 | Variable | Description |
-|----------|-------------|
+| --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Token signing key (min 32 chars) |
-| `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT` | Receipt image storage |
-| `SQS_QUEUE_URL` | Background OCR job queue |
-| `ALLOWED_ORIGINS` | CORS origins (comma-separated) |
-| `PORT` | API server port (default 4000) |
-
-Local ports: API 4000, Web 5173, PostgreSQL 5435, LocalStack 4566.
+| `JWT_SECRET` | JWT signing key, at least 32 characters in production |
+| `ALLOWED_ORIGINS` | Comma-separated allowed web origins |
+| `PORT` | API port, default `4000` |
+| `LOG_LEVEL` | API log verbosity, default `info` in production |
+| `VITE_API_URL` | Web app GraphQL endpoint |
 
 ## CI/CD
 
-GitHub Actions pipeline: install → typecheck → test (shared, API, web, worker in parallel) → Docker build.
+GitHub Actions runs install, Prisma generation, typecheck, shared tests, API tests, web tests, and Playwright E2E. Deployment is handled directly by Vercel and Render from this repository.
 
-## Future Considerations
+## Observability
 
-- Payment integration (Venmo/PayPal deep links)
-- Multi-currency with FX rates
-- OAuth/SSO providers
-- Mobile app (React Native)
-- E2E tests with Playwright
+The API emits structured request logs with `requestId`, method, path, status code, and duration. Responses include an `x-request-id` header so support reports can be correlated with Render logs.

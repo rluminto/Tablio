@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@apollo/client";
+import { computeBillTotals, distributeProportional } from "@tablio/shared";
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +19,7 @@ import { useMemo } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useRefetchOnFocus } from "../lib/useRefetchOnFocus";
 import Layout from "../components/layout/Layout";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -53,6 +55,7 @@ export default function BillSummaryPage() {
 
   const bill = data?.bill;
   useDocumentTitle(bill?.title ? `${bill.title} - Summary` : "Summary");
+  useRefetchOnFocus(refetch, !!bill);
 
   const [computeSettlement, { loading: computing }] = useMutation(COMPUTE_SETTLEMENT, {
     onCompleted: () => {
@@ -78,8 +81,9 @@ export default function BillSummaryPage() {
 
   const isFinalized = bill?.status === "FINALIZED";
   const myParticipant = bill?.participants.find((participant) => participant.userId === user?.id);
-  const iAmPayer = myParticipant?.id === bill?.payerParticipantId;
+  const iAmPayer = !!myParticipant && myParticipant.id === bill?.payerParticipantId;
   const payer = bill?.participants.find((participant) => participant.id === bill.payerParticipantId);
+  const canRecordGuestPayments = !!user && bill?.createdBy === user.id && !payer?.userId;
   const allConfirmed = bill?.participants.every((participant) => participant.confirmedAt) ?? false;
   const confirmedCount = bill?.participants.filter((participant) => participant.confirmedAt).length ?? 0;
   const confirmedPercent = bill?.participants.length
@@ -114,38 +118,33 @@ export default function BillSummaryPage() {
   }, [bill?.participants]);
 
   const personBreakdown = useMemo(() => {
-    if (!bill || bill.items.length === 0) return [];
-
+    if (!bill?.items.length || bill.items.some((item) => !item.shares.some((share) => share.shareWeight > 0))) return [];
+    const itemAllocations = bill.items.map((item) => ({
+      name: item.name,
+      amounts: distributeProportional(
+        item.unitPriceCents * item.quantity,
+        item.shares.map(({ participantId, shareWeight }) => ({ participantId, weight: shareWeight })),
+      ),
+    }));
+    const totals = computeBillTotals(
+      bill.items,
+      bill.items.flatMap((item) => item.shares.map((share) => ({ ...share, itemId: item.id }))),
+      bill.adjustments,
+      bill.participants.map(({ id }) => id),
+      bill.roundingStrategy,
+    );
     return bill.participants.map((participant) => {
-      let itemTotal = 0;
-      const itemDetails: { name: string; amount: number }[] = [];
-
-      for (const item of bill.items) {
-        const share = item.shares.find((itemShare) => itemShare.participantId === participant.id);
-        if (!share || share.shareWeight <= 0) continue;
-
-        const totalWeight = item.shares.reduce((sum, itemShare) => sum + itemShare.shareWeight, 0);
-        if (totalWeight === 0) continue;
-
-        const shareCents = Math.round(
-          (item.unitPriceCents * item.quantity * share.shareWeight) / totalWeight,
-        );
-        itemTotal += shareCents;
-        itemDetails.push({ name: item.name, amount: shareCents });
-      }
-
-      const adjustmentShare =
-        subtotalCents > 0 ? Math.round((adjustmentsCents * itemTotal) / subtotalCents) : 0;
-
-      return {
-        participant,
-        items: itemDetails,
-        itemTotal,
-        adjustmentShare,
-        total: itemTotal + adjustmentShare,
-      };
+      const items = itemAllocations.flatMap(({ name, amounts }) =>
+        participant.id in amounts ? [{ name, amount: amounts[participant.id] }] : [],
+      );
+      const itemTotal = items.reduce((sum, item) => sum + item.amount, 0);
+      const total = totals[participant.id] ?? 0;
+      return { participant, items, itemTotal, adjustmentShare: total - itemTotal, total };
     });
-  }, [bill, subtotalCents, adjustmentsCents]);
+  }, [bill]);
+  const noTransfersNeeded = !!payer && personBreakdown.length > 0 &&
+    personBreakdown.every(({ participant, total }) => participant.id === payer.id || total === 0);
+  const settlementReady = !!bill?.settlements.length || noTransfersNeeded;
 
   const readinessSteps = useMemo(
     () => [
@@ -162,7 +161,7 @@ export default function BillSummaryPage() {
       {
         label: "Settlement",
         meta: `${bill?.settlements.length ?? 0}`,
-        done: (bill?.settlements.length ?? 0) > 0,
+        done: settlementReady,
       },
       {
         label: "Confirmed",
@@ -178,6 +177,7 @@ export default function BillSummaryPage() {
       confirmedCount,
       isFinalized,
       payer?.displayName,
+      settlementReady,
     ],
   );
 
@@ -290,7 +290,7 @@ export default function BillSummaryPage() {
                 <Edit3 size={18} />
               </Link>
             )}
-            <Button
+            {!user?.isDemo && <Button
               type="button"
               variant="quiet"
               size="icon"
@@ -300,7 +300,7 @@ export default function BillSummaryPage() {
               aria-label="Copy share link"
             >
               <Share2 size={18} />
-            </Button>
+            </Button>}
           </div>
         </header>
 
@@ -362,6 +362,20 @@ export default function BillSummaryPage() {
                   <Link to={`/bill/${id}`} className="summary-inline-link">
                     Add items <ArrowRight size={14} />
                   </Link>
+                </div>
+              ) : !personBreakdown.length ? (
+                <div className="summary-empty-action">
+                  <Receipt size={20} />
+                  <div>
+                    <strong>Some items need shares</strong>
+                    <p>Assign each item to at least one person before settling.</p>
+                  </div>
+                  <Link to={`/bill/${id}`} className="summary-inline-link">Edit bill <ArrowRight size={14} /></Link>
+                </div>
+              ) : noTransfersNeeded && bill.settlements.length === 0 ? (
+                <div className="summary-empty-action">
+                  <CheckCircle size={20} />
+                  <strong>No transfers needed</strong>
                 </div>
               ) : bill.settlements.length === 0 ? (
                 <div className="summary-empty-action">
@@ -429,7 +443,7 @@ export default function BillSummaryPage() {
                   {personBreakdown.map(({ participant, items, adjustmentShare, total }) => {
                     const isConfirmed = !!participant.confirmedAt;
                     const isMe = participant.userId === user?.id;
-                    const canToggle = !isFinalized && bill.settlements.length > 0 && (isMe || iAmPayer);
+                    const canToggle = !isFinalized && settlementReady && (isMe || iAmPayer || canRecordGuestPayments);
 
                     return (
                       <details
@@ -471,7 +485,7 @@ export default function BillSummaryPage() {
                           )}
                           {adjustmentShare !== 0 && (
                             <div className="breakdown-adj">
-                              <span>Tax, tip, discounts</span>
+                              <span>{bill.roundingStrategy === "CENT" ? "Tax, tip, discounts" : "Adjustments and rounding"}</span>
                               <span>
                                 {adjustmentShare > 0 ? "+" : "-"}
                                 {format(Math.abs(adjustmentShare))}
@@ -508,13 +522,13 @@ export default function BillSummaryPage() {
           </main>
 
           <aside className="summary-workspace-sidebar" aria-label="Summary controls">
-            <section className="bill-summary-card summary-receipt-card">
+            <section className="bill-summary-card summary-total-card">
               <div className="bill-summary-card-header">
                 <div>
-                  <span className="panel-kicker">Receipt total</span>
+                  <span className="panel-kicker">Bill total</span>
                   <strong>{format(totalCents)}</strong>
                 </div>
-                <Badge tone={isFinalized ? "success" : "info"}>{isFinalized ? "Locked" : "Live"}</Badge>
+                <Badge tone={isFinalized ? "success" : "info"}>{isFinalized ? "Locked" : "Open"}</Badge>
               </div>
 
               <div className="summary-total-rows">
@@ -553,7 +567,7 @@ export default function BillSummaryPage() {
               </div>
             </section>
 
-            <section className="bill-context-card summary-share-card">
+            {!user?.isDemo && <section className="bill-context-card summary-share-card">
               <div className="section-label">
                 <Share2 size={15} /> Share link
               </div>
@@ -569,7 +583,7 @@ export default function BillSummaryPage() {
                   <Copy size={15} />
                 </Button>
               </div>
-            </section>
+            </section>}
 
             <section className="bill-side-actions summary-settle-card">
               {isFinalized ? (
@@ -580,7 +594,7 @@ export default function BillSummaryPage() {
                     <span>No more edits are available.</span>
                   </div>
                 </div>
-              ) : bill.settlements.length === 0 ? (
+              ) : !settlementReady ? (
                 <>
                   <p className="hint cta-hint">Calculate settlement before asking everyone to confirm.</p>
                   <Button
@@ -588,7 +602,7 @@ export default function BillSummaryPage() {
                     variant="primary"
                     size="lg"
                     onClick={handleComputeSettlement}
-                    disabled={computing || !bill.payerParticipantId || bill.items.length === 0}
+                    disabled={computing || !bill.payerParticipantId || personBreakdown.length === 0}
                   >
                     <RefreshCw size={16} className={computing ? "spin" : ""} /> Calculate settlement
                   </Button>

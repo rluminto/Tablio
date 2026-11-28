@@ -1,48 +1,42 @@
 # API
 
-GraphQL Yoga 5 + Prisma 5 API server with JWT authentication, real-time subscriptions, and S3/SQS integration.
+GraphQL Yoga 5 + Prisma 5 API server with JWT authentication, authorization guards, subscriptions, and PostgreSQL persistence.
 
 ## Features
 
-- JWT-based email/password authentication (bcryptjs)
-- Authorization guards on all mutations
-- Zod input validation on every mutation
-- GraphQL subscriptions for real-time bill updates
-- S3 presigned URL generation for receipt uploads
-- SQS message publishing for background OCR processing
+- JWT-based email/password authentication with bcryptjs
+- Authorization guards on bill and group operations
+- Zod input validation on mutations
 - Friends and groups management
-- Settlement optimization (minimal transfers)
+- Bill items, weighted shares, adjustments, and settlements
+- GraphQL subscriptions for live bill updates
 - Structured logging with pino
 - Graceful shutdown handling
 
-## Env
+## Environment
 
-Copy `.env.example` to `.env` and adjust as needed:
+Copy `.env.example` to `.env` and set:
 
-```
+```env
 NODE_ENV=development
 PORT=4000
-DATABASE_URL=postgresql://tablio:tablio@localhost:5435/tablio
+DATABASE_URL=postgresql://user:password@host:5432/tablio?sslmode=require
 JWT_SECRET=dev-secret-change-me
 ALLOWED_ORIGINS=http://localhost:5173
-S3_BUCKET=tablio-receipts
-S3_REGION=us-east-1
-S3_ENDPOINT=http://localhost:4566
-AWS_ACCESS_KEY_ID=test
-AWS_SECRET_ACCESS_KEY=test
-S3_PRESIGN_EXPIRES=900
-SQS_QUEUE_URL=http://localhost:4566/000000000000/receipt-processing
+LOG_LEVEL=debug
 ```
 
 ## Commands
 
-- `pnpm install`
-- `pnpm --filter @tablio/api prisma:generate`
+- `pnpm --filter @tablio/api db:generate`
+- `pnpm --filter @tablio/api db:migrate:deploy`
 - `pnpm --filter @tablio/api dev`
 - `pnpm --filter @tablio/api test`
+- `pnpm --filter @tablio/api test:db`
+- `pnpm --filter @tablio/api build`
+
+`test` runs fast unit tests and skips Postgres-backed integration suites by default. Use `test:db` when `DATABASE_URL` points at a migrated database.
 
 GraphQL endpoint: http://localhost:4000/graphql
 
-## Tests
-
-50 unit tests covering auth utilities, input validation, resolver helpers, settlement logic, and currency formatting.
+Responses include an `x-request-id` header, and the API logs structured request completion records for production debugging.

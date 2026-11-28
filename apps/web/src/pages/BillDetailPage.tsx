@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Calculator,
-  Camera,
   Check,
   CheckCircle,
   CreditCard,
@@ -15,15 +14,14 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useMemo, useRef, useState, useEffect } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useRefetchOnFocus } from "../lib/useRefetchOnFocus";
 import QuickAddItem from "../components/bill/QuickAddItem";
 import ItemsList from "../components/bill/ItemsList";
 import AdjustmentsForm from "../components/bill/AdjustmentsForm";
-import ReceiptUploadPanel from "../components/bill/ReceiptUploadPanel";
-import ReceiptItemsPanel from "../components/bill/ReceiptItemsPanel";
 import Layout from "../components/layout/Layout";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -35,7 +33,6 @@ import {
   BILL_QUERY,
   JOIN_BILL,
   REMOVE_PARTICIPANT,
-  COMPUTE_SETTLEMENT,
   SET_PAYER,
   UPDATE_BILL,
   DELETE_BILL,
@@ -53,7 +50,7 @@ export default function BillDetailPage() {
 
   const [showAddPerson, setShowAddPerson] = useState(false);
   const [newPersonName, setNewPersonName] = useState("");
-  const [receiptJustUploaded, setReceiptJustUploaded] = useState(false);
+  const [addPersonError, setAddPersonError] = useState<string | null>(null);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const { ask, dialogProps } = useConfirm();
@@ -66,13 +63,16 @@ export default function BillDetailPage() {
 
   const bill = data?.bill;
   useDocumentTitle(bill?.title ? bill.title : "Bill");
+  useRefetchOnFocus(refetch, !!bill);
+  const isOwner = !!user && bill?.createdBy === user.id;
 
   // Mutations
   const [joinBill, { loading: joining }] = useMutation(JOIN_BILL, {
     onCompleted: () => {
       setNewPersonName("");
+      setAddPersonError(null);
       setShowAddPerson(false);
-      addToast("success", "Person added!");
+      addToast("success", bill ? "Person added!" : "Joined the bill!");
       refetch();
     },
     onError: (err) => addToast("error", err.message),
@@ -94,13 +94,6 @@ export default function BillDetailPage() {
     onError: (err) => addToast("error", err.message),
   });
 
-  const [computeSettlement, { loading: computing }] = useMutation(COMPUTE_SETTLEMENT, {
-    onCompleted: () => {
-      refetch();
-    },
-    onError: (err) => addToast("error", err.message),
-  });
-
   const [publishBill, { loading: publishing }] = useMutation(PUBLISH_BILL, {
     onCompleted: () => {
       navigate(`/bill/${id}/summary`);
@@ -114,7 +107,15 @@ export default function BillDetailPage() {
       setIsEditingTitle(false);
       refetch();
     },
-    onError: (err) => addToast("error", err.message),
+    onError: (err) => {
+      const isConflict = err.graphQLErrors.some((graphQLError) => graphQLError.extensions?.code === "CONFLICT");
+      if (isConflict) {
+        addToast("info", "This bill changed in another session. Refreshing latest version.");
+        refetch();
+        return;
+      }
+      addToast("error", err.message);
+    },
   });
 
   const [deleteBill] = useMutation(DELETE_BILL, {
@@ -127,12 +128,25 @@ export default function BillDetailPage() {
 
   const isFinalized = bill?.status === "FINALIZED";
   const isDraft = bill?.status === "DRAFT";
+  const currentParticipant = useMemo(
+    () => (user ? bill?.participants.find((participant) => participant.userId === user.id) : undefined),
+    [bill?.participants, user],
+  );
 
   // Handlers
   const handleAddPerson = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPersonName.trim()) return;
-    joinBill({ variables: { input: { billId: id, displayName: newPersonName.trim() } } });
+    const displayName = newPersonName.trim();
+    if (!displayName) {
+      setAddPersonError("Name is required.");
+      return;
+    }
+    if (displayName.length > 80) {
+      setAddPersonError("Name must be 80 characters or fewer.");
+      return;
+    }
+    setAddPersonError(null);
+    joinBill({ variables: { input: { billId: id, displayName } } });
   };
 
   const handleRemovePerson = (participantId: string, name: string) => {
@@ -149,42 +163,6 @@ export default function BillDetailPage() {
     setPayer({ variables: { billId: id, participantId } });
   };
 
-  // Auto-compute settlement
-  // Build a fingerprint of the data that affects settlement.
-  // When the fingerprint changes (and bill is already loaded), silently recompute.
-  const billLoaded = useRef(false);
-  const lastFingerprintRef = useRef<string | null>(null);
-
-  const computeFingerprint = useMemo(() => {
-    // Only auto-recompute settlement for published (OPEN) bills
-    if (!bill || bill.status !== "OPEN") return null;
-    if (!bill.payerParticipantId || bill.items.length === 0) return null;
-    const items = bill.items
-      .map((i) => `${i.id}:${i.unitPriceCents}:${i.quantity}:${i.shares.map((s) => `${s.participantId}:${s.shareWeight}`).sort().join(",")}`)
-      .sort()
-      .join("|");
-    const adjs = bill.adjustments
-      .map((a) => `${a.type}:${a.amountCents}:${a.allocation}`)
-      .sort()
-      .join("|");
-    return `${bill.payerParticipantId}|${bill.participants.map((p) => p.id).sort().join(",")}|${items}|${adjs}`;
-  }, [bill]);
-
-  useEffect(() => {
-    if (!bill) return;
-    if (!billLoaded.current) {
-      // First load: memorize state, don't recompute.
-      billLoaded.current = true;
-      lastFingerprintRef.current = computeFingerprint;
-      return;
-    }
-    if (!computeFingerprint) return;
-    if (computeFingerprint === lastFingerprintRef.current) return;
-    lastFingerprintRef.current = computeFingerprint;
-    computeSettlement({ variables: { billId: id } });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [computeFingerprint]);
-
   const handleContinueToSummary = () => {
     if (isDraft) {
       // Transition DRAFT to OPEN and navigate to summary page.
@@ -200,12 +178,14 @@ export default function BillDetailPage() {
   };
 
   const handleRenameSave = () => {
+    if (!bill) return;
+
     const trimmed = editTitle.trim();
-    if (!trimmed || trimmed === bill?.title) {
+    if (!trimmed || trimmed === bill.title) {
       setIsEditingTitle(false);
       return;
     }
-    updateBill({ variables: { input: { billId: id, title: trimmed } } });
+    updateBill({ variables: { input: { billId: id, title: trimmed, expectedUpdatedAt: bill.updatedAt } } });
   };
 
   const handleDeleteBill = () => {
@@ -290,17 +270,28 @@ export default function BillDetailPage() {
   }
 
   if (error || !bill) {
+    const canRequestJoin = !!user && !user.isDemo &&
+      error?.graphQLErrors.some(({ extensions }) => extensions?.code === "FORBIDDEN");
     return (
       <Layout>
         <EmptyState
           icon={Receipt}
           title="Bill not found"
           description={error?.message || "This bill doesn't exist or you don't have access."}
-          action={
+          action={canRequestJoin ? (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={joining}
+              onClick={() => joinBill({ variables: { input: { billId: id, displayName: user.name || "Participant" } } })}
+            >
+              {joining ? "Joining…" : "Join bill"}
+            </Button>
+          ) : (
             <Link to="/dashboard" className="empty-action">
               <ArrowLeft size={16} /> Back to Dashboard
             </Link>
-          }
+          )}
         />
       </Layout>
     );
@@ -308,8 +299,7 @@ export default function BillDetailPage() {
 
   // FINALIZED bills live on the summary page; redirect there immediately.
   if (bill.status === "FINALIZED") {
-    navigate(`/bill/${id}/summary`, { replace: true });
-    return null;
+    return <Navigate to={`/bill/${id}/summary`} replace />;
   }
 
   return (
@@ -337,13 +327,17 @@ export default function BillDetailPage() {
                 <span className="title-char-count">{editTitle.length}/80</span>
               </form>
             ) : (
-              <h1
-                className={`bill-title-text${!isFinalized ? " title-clickable" : ""}`}
-                onClick={!isFinalized ? handleRenameStart : undefined}
-                title={!isFinalized ? "Click to rename" : undefined}
-              >
-                {bill.title}
-                {!isFinalized && <Edit3 size={14} className="edit-hint-icon" />}
+              <h1 className="bill-title-text">
+                <button
+                  type="button"
+                  className={`bill-title-button${!isFinalized ? " title-clickable" : ""}`}
+                  onClick={!isFinalized ? handleRenameStart : undefined}
+                  title={!isFinalized ? "Click to rename" : undefined}
+                  aria-label={`Rename bill ${bill.title}`}
+                >
+                  <span>{bill.title}</span>
+                  {!isFinalized && <Edit3 size={14} className="edit-hint-icon" />}
+                </button>
               </h1>
             )}
             {isDraft && (
@@ -354,13 +348,15 @@ export default function BillDetailPage() {
           </div>
 
           <div className="header-actions">
-            <Button type="button" variant="quiet" size="icon" className="icon-btn" onClick={copyShareLink} title="Copy share link" aria-label="Copy share link">
-              <Share2 size={18} />
-            </Button>
+            {!isDraft && !user?.isDemo && (
+              <Button type="button" variant="quiet" size="icon" className="icon-btn" onClick={copyShareLink} title="Copy share link" aria-label="Copy share link">
+                <Share2 size={18} />
+              </Button>
+            )}
             <Button type="button" variant="quiet" size="icon" className="icon-btn" onClick={() => refetch()} title="Refresh" aria-label="Refresh bill">
               <RefreshCw size={18} className={loading ? "spin" : ""} />
             </Button>
-            {!isFinalized && (
+            {!isFinalized && isOwner && (
               <Button type="button" variant="quiet" size="icon" className="icon-btn danger" onClick={handleDeleteBill} title="Delete bill" aria-label="Delete bill">
                 <Trash2 size={18} />
               </Button>
@@ -380,10 +376,12 @@ export default function BillDetailPage() {
             {bill.participants.map((p) => {
               const isPayer = p.id === bill.payerParticipantId;
               const isConfirmed = !!p.confirmedAt;
+              const isCurrentUser = p.id === currentParticipant?.id;
               return (
-                <div key={p.id} className={`person-chip ${isPayer ? "is-payer" : ""} ${isConfirmed ? "is-confirmed" : ""}`}>
+                <div key={p.id} className={`person-chip ${isPayer ? "is-payer" : ""} ${isConfirmed ? "is-confirmed" : ""} ${isCurrentUser ? "is-current-user" : ""}`}>
                   <div className={`person-avatar ${isConfirmed ? "done" : ""}`}>{isConfirmed ? <Check size={14} /> : p.displayName.charAt(0).toUpperCase()}</div>
                   <span className="person-name">{p.displayName}</span>
+                  {isCurrentUser && <span className="you-tag">You</span>}
                   {isPayer && <span className="payer-tag">Paid</span>}
                   {isConfirmed && !isPayer && <span className="done-tag-sm">Done</span>}
                   {!isFinalized && !isPayer && (
@@ -391,7 +389,7 @@ export default function BillDetailPage() {
                       <button type="button" className="chip-action" onClick={() => handleSetPayer(p.id)} title="Set as payer" aria-label={`Set ${p.displayName} as payer`}>
                         <CreditCard size={12} />
                       </button>
-                      {bill.participants.length > 1 && (
+                      {bill.participants.length > 1 && (isOwner || isCurrentUser) && (
                         <button type="button" className="chip-action danger" onClick={() => handleRemovePerson(p.id, p.displayName)} title="Remove" aria-label={`Remove ${p.displayName}`}>
                           <Trash2 size={12} />
                         </button>
@@ -406,14 +404,25 @@ export default function BillDetailPage() {
                 <form onSubmit={handleAddPerson} className="add-person-inline">
                   <input
                     value={newPersonName}
-                    onChange={(e) => setNewPersonName(e.target.value)}
+                    onChange={(e) => {
+                      setNewPersonName(e.target.value.slice(0, 80));
+                      if (addPersonError) setAddPersonError(null);
+                    }}
                     placeholder="Name"
                     autoFocus
                     aria-label="Person name"
+                    aria-invalid={!!addPersonError || undefined}
+                    aria-describedby={addPersonError ? "add-person-error" : undefined}
                     className="add-person-input"
+                    maxLength={80}
                   />
                   <button type="submit" className="primary small" disabled={joining}>Add</button>
-                  <button type="button" className="ghost small" onClick={() => { setShowAddPerson(false); setNewPersonName(""); }}>Cancel</button>
+                  <button type="button" className="ghost small" onClick={() => { setShowAddPerson(false); setNewPersonName(""); setAddPersonError(null); }}>Cancel</button>
+                  {addPersonError && (
+                    <p id="add-person-error" className="hint error add-person-error">
+                      {addPersonError}
+                    </p>
+                  )}
                 </form>
               ) : (
                 <button type="button" className="add-person-btn" onClick={() => setShowAddPerson(true)}>
@@ -440,7 +449,13 @@ export default function BillDetailPage() {
 
           {!isFinalized && (
             <div className="add-item-area">
-              <QuickAddItem billId={bill.id} participants={bill.participants} currency={bill.currency} onDone={refetch} />
+              <QuickAddItem
+                billId={bill.id}
+                billUpdatedAt={bill.updatedAt}
+                participants={bill.participants}
+                currency={bill.currency}
+                onDone={refetch}
+              />
             </div>
           )}
         </section>
@@ -451,37 +466,6 @@ export default function BillDetailPage() {
             <Calculator size={16} /> Tax, Tip & Discounts
           </div>
           <AdjustmentsForm bill={bill} onDone={refetch} />
-        </section>
-
-        {/* Receipt scan */}
-        {!isFinalized && (
-          <section className="bill-section-v2 receipt-section">
-            <div className="section-label">
-              <Camera size={16} /> Scan Receipt
-            </div>
-            {bill.receiptUrl ? (
-              <div className="receipt-status">
-                <CheckCircle size={16} className="success-icon" />
-                <span>Receipt uploaded</span>
-              </div>
-            ) : (
-              <ReceiptUploadPanel
-                bill={bill}
-                onDone={() => {
-                  setReceiptJustUploaded(true);
-                  refetch();
-                }}
-              />
-            )}
-          </section>
-        )}
-
-        {/* Scanned items */}
-        <section className="bill-section-v2 receipt-review-section">
-          <div className="section-label">
-            <Receipt size={16} /> Receipt Review
-          </div>
-          <ReceiptItemsPanel bill={bill} onDone={refetch} justUploaded={receiptJustUploaded} />
         </section>
 
           </div>
@@ -547,11 +531,6 @@ export default function BillDetailPage() {
                 <span>Paid by</span>
                 <strong>{payer?.displayName ?? "Not set"}</strong>
               </div>
-              {computing && (
-                <p className="hint settlement-computing">
-                  <RefreshCw size={13} className="spin" /> Refreshing settlement
-                </p>
-              )}
             </section>
 
             <section className="bill-side-actions">

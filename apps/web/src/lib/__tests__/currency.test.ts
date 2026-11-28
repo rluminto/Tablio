@@ -1,7 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { formatCurrency } from "../currency";
+import { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES, formatCurrency } from "../currency";
 
 describe("formatCurrency", () => {
+  it("defines a portfolio-friendly default and common supported currencies", () => {
+    expect(DEFAULT_CURRENCY).toBe("USD");
+    expect(SUPPORTED_CURRENCIES.map((currency) => currency.code)).toEqual([
+      "USD",
+      "EUR",
+      "GBP",
+      "CAD",
+      "AUD",
+      "JPY",
+    ]);
+  });
+
   it("formats cents as USD by default", () => {
     expect(formatCurrency(1250)).toBe("$12.50");
   });

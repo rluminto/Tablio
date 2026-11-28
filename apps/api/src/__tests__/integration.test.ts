@@ -1,26 +1,26 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { it, expect, beforeAll, afterAll } from "vitest";
 import { PrismaClient } from "@prisma/client";
-import { friendResolvers } from "../schema/resolvers/friend.js";
-import { groupResolvers } from "../schema/resolvers/group.js";
+import type { User } from "@prisma/client";
 import { billMutations } from "../schema/resolvers/bill-mutations.js";
 import { itemMutations } from "../schema/resolvers/item-mutations.js";
-import { signToken } from "../auth.js";
 import { randomUUID } from "crypto";
+import { describeWithDatabase } from "./db-test.js";
+import type { Context } from "../context.js";
+import { env } from "../env.js";
+import { createLoaders } from "../loaders.js";
 
 const prisma = new PrismaClient();
 
-describe("End-to-End Real World Flow", () => {
-  let alice: any;
-  let bob: any;
-  let charlie: any;
+describeWithDatabase("End-to-End Real World Flow", () => {
+  let alice: User;
+  let bob: User;
+  let charlie: User;
   
-  let aliceCtx: any;
-  let bobCtx: any;
+  let aliceCtx: Context;
+  let bobCtx: Context;
   
-  let groupId: string;
   let billId: string;
   let itemId: string;
-  let friendshipId: string;
 
   beforeAll(async () => {
     // 1. Create Accounts
@@ -34,15 +34,11 @@ describe("End-to-End Real World Flow", () => {
       data: { email: `charlie.test.${randomUUID()}@example.com`, name: "Charlie", emailVerified: true },
     });
 
-    // Setup Contexts mimicking valid auth sessions
-    // Using fake dataloaders for the test since we just need the DB
-    const createCtx = (user: any) => ({
+    const createCtx = (user: User): Context => ({
+      env,
       prisma,
       user,
-      loaders: {
-        billParticipant: { load: async (id: string) => prisma.billParticipant.findUnique({ where: { id } }) } as any
-      },
-      pubsub: { publish: async () => {} } as any
+      loaders: createLoaders(prisma),
     });
 
     aliceCtx = createCtx(alice);
@@ -50,7 +46,10 @@ describe("End-to-End Real World Flow", () => {
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany({ where: { id: { in: [alice.id, bob.id, charlie.id] } } });
+    const userIds = [alice?.id, bob?.id, charlie?.id].filter(Boolean);
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
     await prisma.$disconnect();
   });
 
@@ -64,7 +63,22 @@ describe("End-to-End Real World Flow", () => {
     billId = res.id;
   });
 
-  it("2. Bob joints the Bill", async () => {
+  it("rejects a second edit based on the same bill version", async () => {
+    const bill = await prisma.bill.findUniqueOrThrow({ where: { id: billId } });
+    const results = await Promise.allSettled(
+      ["Friday dinner", "Saturday dinner"].map((title) => billMutations.updateBill(
+        null, { input: { billId, title, expectedUpdatedAt: bill.updatedAt } }, aliceCtx
+      )),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results).toContainEqual(expect.objectContaining({
+      status: "rejected",
+      reason: expect.objectContaining({ extensions: expect.objectContaining({ code: "CONFLICT" }) }),
+    }));
+  });
+
+  it("2. Bob joins the published bill", async () => {
+    await billMutations.publishBill(null, { billId }, aliceCtx);
     const res = await billMutations.joinBill(
       null,
       { input: { billId, displayName: "Bob Profile" } },

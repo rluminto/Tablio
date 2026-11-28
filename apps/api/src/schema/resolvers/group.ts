@@ -1,13 +1,37 @@
-import type { Prisma } from "@prisma/client";
+import type {
+  Group as PrismaGroup,
+  GroupMember,
+  Prisma,
+  User,
+} from "@prisma/client";
 import { GraphQLError } from "graphql";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { createAccountToken, hashAccountToken } from "../../auth.js";
 import { Context } from "../../context.js";
 import { requireUser } from "../guards.js";
-import { AddGroupMemberInputSchema, CreateGroupInputSchema, RemoveGroupMemberInputSchema } from "../inputs.js";
+import { AddGroupMemberInputSchema, CreateGroupInputSchema, GroupInviteCodeSchema, RemoveGroupMemberInputSchema } from "../inputs.js";
 
 type CreateGroupInput = z.infer<typeof CreateGroupInputSchema>;
 type AddGroupMemberInput = z.infer<typeof AddGroupMemberInputSchema>;
 type RemoveGroupMemberInput = z.infer<typeof RemoveGroupMemberInputSchema>;
+
+type GroupParent = PrismaGroup & {
+  owner?: User;
+  members?: GroupMember[];
+};
+
+type GroupMemberParent = GroupMember & {
+  user?: User;
+};
+
+async function requireGroupManager(tx: Prisma.TransactionClient, groupId: string, userId: string) {
+  const membership = await tx.groupMember.findUnique({ where: { groupId_userId: { groupId, userId } } });
+  if (!membership || membership.role === "MEMBER") {
+    throw new GraphQLError("Only group owners and admins can add members", { extensions: { code: "FORBIDDEN" } });
+  }
+  return membership.role;
+}
 
 export const groupResolvers = {
   Query: {
@@ -57,28 +81,71 @@ export const groupResolvers = {
       const user = requireUser(ctx);
       const data = AddGroupMemberInputSchema.parse(input);
 
-      const membership = await ctx.prisma.groupMember.findFirst({ where: { groupId: data.groupId, userId: user.id } });
-      if (!membership) {
-        throw new GraphQLError("Not a group member", { extensions: { code: "FORBIDDEN" } });
-      }
-
-      // Create a guest user record to satisfy the FK constraint.
-      // Guest users have a synthetic email and no password — they can never sign in.
-      const guestEmail = `guest_${Date.now()}_${Math.random().toString(36).slice(2)}@tablio.local`;
-      const guest = await ctx.prisma.user.create({
-        data: {
-          email: guestEmail,
-          name: data.displayName,
-        },
+      return ctx.prisma.$transaction(async (tx) => {
+        const role = await requireGroupManager(tx, data.groupId, user.id);
+        if (data.role === "OWNER" || (data.role === "ADMIN" && role !== "OWNER")) {
+          throw new GraphQLError("This role cannot be assigned", { extensions: { code: "FORBIDDEN" } });
+        }
+        const session = user.isDemo
+          ? await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: { demoExpiresAt: true } })
+          : null;
+        return tx.groupMember.create({
+          data: {
+            group: { connect: { id: data.groupId } },
+            role: data.role,
+            displayName: data.displayName,
+            user: {
+              create: {
+                email: `guest-${randomUUID()}@tablio.local`,
+                name: data.displayName,
+                demoExpiresAt: session?.demoExpiresAt,
+              },
+            },
+          },
+        });
       });
-
-      return ctx.prisma.groupMember.create({
-        data: {
-          groupId: data.groupId,
-          userId: guest.id,
-          role: data.role ?? "MEMBER",
-          displayName: data.displayName,
-        },
+    },
+    createGroupInvite: async (_parent: unknown, { groupId }: { groupId: string }, ctx: Context) => {
+      const user = requireUser(ctx);
+      if (user.isDemo) {
+        throw new GraphQLError("Group invites are available from registered accounts", { extensions: { code: "FORBIDDEN" } });
+      }
+      return ctx.prisma.$transaction(async (tx) => {
+        await requireGroupManager(tx, groupId, user.id);
+        const code = createAccountToken();
+        await tx.group.update({
+          where: { id: groupId },
+          data: {
+            inviteCodeHash: hashAccountToken(code),
+            inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          },
+        });
+        return code;
+      });
+    },
+    joinGroup: async (_parent: unknown, { code }: { code: string }, ctx: Context) => {
+      const user = requireUser(ctx);
+      if (user.isDemo) {
+        throw new GraphQLError("Sign in with a registered account to join a group", { extensions: { code: "FORBIDDEN" } });
+      }
+      const hash = hashAccountToken(GroupInviteCodeSchema.parse(code));
+      return ctx.prisma.$transaction(async (tx) => {
+        const [invite] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "Group"
+          WHERE "inviteCodeHash" = ${hash} AND "inviteExpiresAt" > (NOW() AT TIME ZONE 'UTC')
+          FOR UPDATE
+        `;
+        if (!invite) {
+          throw new GraphQLError("This invite code is invalid or expired. Ask the group owner for a new code.", {
+            extensions: { code: "VALIDATION_ERROR" },
+          });
+        }
+        await tx.groupMember.upsert({
+          where: { groupId_userId: { groupId: invite.id, userId: user.id } },
+          create: { groupId: invite.id, userId: user.id, displayName: user.name },
+          update: {},
+        });
+        return tx.group.findUniqueOrThrow({ where: { id: invite.id } });
       });
     },
     removeGroupMember: async (_parent: unknown, { input }: { input: RemoveGroupMemberInput }, ctx: Context) => {
@@ -92,17 +159,35 @@ export const groupResolvers = {
         throw new GraphQLError("Only the owner can remove members", { extensions: { code: "FORBIDDEN" } });
       }
 
+      const member = await ctx.prisma.groupMember.findUnique({ where: { id: data.memberId } });
+      if (!member || member.groupId !== data.groupId) {
+        throw new GraphQLError("Group member not found", { extensions: { code: "NOT_FOUND" } });
+      }
+      if (member.userId === group.ownerId) {
+        throw new GraphQLError("Cannot remove the group owner", { extensions: { code: "VALIDATION_ERROR" } });
+      }
+
       await ctx.prisma.groupMember.delete({ where: { id: data.memberId } });
       return true;
     },
   },
   Group: {
-    owner: (parent: any, _args: unknown, ctx: Context) => ctx.prisma.user.findUnique({ where: { id: parent.ownerId } }),
-    members: (parent: any, _args: unknown, ctx: Context) =>
-      ctx.prisma.groupMember.findMany({ where: { groupId: parent.id }, orderBy: { createdAt: "asc" } }),
-    bills: (parent: any, _args: unknown, ctx: Context) => ctx.prisma.bill.findMany({ where: { groupId: parent.id } }),
+    owner: (parent: GroupParent, _args: unknown, ctx: Context) =>
+      parent.owner ?? ctx.prisma.user.findUnique({ where: { id: parent.ownerId } }),
+    members: (parent: GroupParent, _args: unknown, ctx: Context) =>
+      parent.members ?? ctx.prisma.groupMember.findMany({ where: { groupId: parent.id }, orderBy: { createdAt: "asc" } }),
+    bills: (parent: GroupParent, _args: unknown, ctx: Context) => {
+      const user = requireUser(ctx);
+      return ctx.prisma.bill.findMany({
+        where: {
+          groupId: parent.id,
+          OR: [{ createdBy: user.id }, { participants: { some: { userId: user.id } } }],
+        },
+      });
+    },
   },
   GroupMember: {
-    user: (parent: any, _args: unknown, ctx: Context) => ctx.prisma.user.findUnique({ where: { id: parent.userId } }),
+    user: (parent: GroupMemberParent, _args: unknown, ctx: Context) =>
+      parent.user ?? ctx.prisma.user.findUnique({ where: { id: parent.userId } }),
   },
 };

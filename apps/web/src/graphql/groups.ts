@@ -67,3 +67,15 @@ export const REMOVE_GROUP_MEMBER = gql`
     removeGroupMember(input: $input)
   }
 `;
+
+export const CREATE_GROUP_INVITE = gql`
+  mutation CreateGroupInvite($groupId: ID!) {
+    createGroupInvite(groupId: $groupId)
+  }
+`;
+
+export const JOIN_GROUP = gql`
+  mutation JoinGroup($code: String!) {
+    joinGroup(code: $code) { id name }
+  }
+`;

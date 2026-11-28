@@ -1,7 +1,7 @@
-import { ApolloError, gql, useMutation } from "@apollo/client";
+import { ApolloError, gql, useMutation, useQuery } from "@apollo/client";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../lib/auth-context";
@@ -15,6 +15,7 @@ const SIGN_UP = gql`
         id
         email
         name
+        emailVerified
       }
     }
   }
@@ -28,8 +29,27 @@ const SIGN_IN = gql`
         id
         email
         name
+        emailVerified
       }
     }
+  }
+`;
+
+const REQUEST_EMAIL_VERIFICATION = gql`
+  mutation RequestEmailVerification {
+    requestEmailVerification
+  }
+`;
+
+export const APP_CAPABILITIES = gql`
+  query AppCapabilities {
+    appCapabilities { accountEmailEnabled }
+  }
+`;
+
+const START_DEMO = gql`
+  mutation StartDemo {
+    startDemo { token }
   }
 `;
 
@@ -40,8 +60,8 @@ export default function AuthPage() {
   const [name, setName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formMessage, setFormMessage] = useState<string | null>(null);
-  const { user, loading: meLoading, isAuthenticated, login, logout } = useAuth();
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; name?: string }>({});
+  const { user, loading: meLoading, isAuthenticated, login, logout, refetchUser } = useAuth();
   useDocumentTitle(mode === "signIn" ? "Sign In" : "Sign Up");
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,14 +77,38 @@ export default function AuthPage() {
 
   useEffect(() => {
     setFormError(null);
-    setFormMessage(null);
+    setFieldErrors({});
     setShowPassword(false);
   }, [mode]);
 
   const [signUp, { loading: signUpLoading }] = useMutation(SIGN_UP);
   const [signIn, { loading: signInLoading }] = useMutation(SIGN_IN);
+  const [startDemo, { loading: demoLoading }] = useMutation<{ startDemo: { token: string } }>(START_DEMO);
+  const { data: capabilities, loading: capabilitiesLoading } = useQuery<{
+    appCapabilities: { accountEmailEnabled: boolean };
+  }>(APP_CAPABILITIES);
+  const accountEmailEnabled = capabilities?.appCapabilities.accountEmailEnabled !== false;
+  const [requestEmailVerification, { loading: verificationLoading }] = useMutation(REQUEST_EMAIL_VERIFICATION, {
+    onCompleted: () => {
+      addToast("success", "Verification email sent.");
+      refetchUser();
+    },
+    onError: (error) => setFormError(normalizeError(error)),
+  });
 
-  const isBusy = signUpLoading || signInLoading;
+  const isBusy = signUpLoading || signInLoading || verificationLoading || demoLoading;
+
+  const handleStartDemo = async () => {
+    setFormError(null);
+    try {
+      const { data } = await startDemo();
+      if (!data?.startDemo.token) throw new Error("Couldn't open the demo. Try again.");
+      login(data.startDemo.token);
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      setFormError(normalizeError(err));
+    }
+  };
 
   const passwordStrength = useMemo(() => {
     if (!password) return 0;
@@ -100,37 +144,48 @@ export default function AuthPage() {
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
     setFormError(null);
-    setFormMessage(null);
+    setFieldErrors({});
 
-    if (!email || !password) {
-      setFormError("Email and password are required.");
-      return;
+    const trimmedEmail = email.trim();
+    const trimmedName = name.trim();
+    const nextFieldErrors: { email?: string; password?: string; name?: string } = {};
+
+    if (!trimmedEmail) {
+      nextFieldErrors.email = "Email is required.";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextFieldErrors.email = "Please enter a valid email address.";
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFormError("Please enter a valid email address.");
-      return;
+    if (!password) {
+      nextFieldErrors.password = "Password is required.";
+    } else if (mode === "signUp" && password.length < 8) {
+      nextFieldErrors.password = "Password must be at least 8 characters.";
     }
 
-    if (password.length < 8) {
-      setFormError("Password must be at least 8 characters.");
+    if (trimmedName.length > 80) {
+      nextFieldErrors.name = "Name must be 80 characters or fewer.";
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setFormError("Please fix the highlighted fields.");
       return;
     }
 
     try {
       if (mode === "signUp") {
-        const result = await signUp({ variables: { input: { email, password, name: name || null } } });
+        const result = await signUp({ variables: { input: { email: trimmedEmail, password, ...(trimmedName ? { name: trimmedName } : {}) } } });
         const newToken = result.data?.signUp?.token;
         if (!newToken) {
           throw new Error("No token returned. Please try again.");
         }
         login(newToken);
-        addToast("success", "Account created successfully!");
+        addToast("success", "Account created. Check your email to verify it.");
         navigate(redirectTo);
         return;
       }
 
-      const result = await signIn({ variables: { input: { email, password } } });
+      const result = await signIn({ variables: { input: { email: trimmedEmail, password } } });
       const newToken = result.data?.signIn?.token;
       if (!newToken) {
         throw new Error("Invalid email or password.");
@@ -148,8 +203,6 @@ export default function AuthPage() {
     addToast("info", "Signed out");
   };
 
-  const helperText = formError;
-
   return (
     <Layout>
       <div className="auth-shell">
@@ -160,6 +213,24 @@ export default function AuthPage() {
                 <div className="stack auth-stack">
                   <h2 className="auth-heading">Welcome back</h2>
                   <p className="hint auth-subtext">{user.name ?? user.email}</p>
+                  {!user.emailVerified && accountEmailEnabled ? (
+                    <div className="auth-notice" role="status">
+                      <p className="hint">Email verification is pending.</p>
+                      <button
+                        type="button"
+                        className="ghost full-width"
+                        onClick={() => requestEmailVerification()}
+                        disabled={isBusy}
+                      >
+                        Send verification email
+                        {verificationLoading && <Loader2 className="spin" size={16} />}
+                      </button>
+                    </div>
+                  ) : user.emailVerified ? (
+                    <p className="hint success" aria-live="polite">
+                      <CheckCircle2 size={14} /> Email verified
+                    </p>
+                  ) : null}
                   <button type="button" className="ghost full-width" onClick={handleSignOut}>
                     Sign out
                   </button>
@@ -167,42 +238,68 @@ export default function AuthPage() {
               ) : (
                 <form className="stack" onSubmit={handleSubmit} noValidate>
                   <h2 className="auth-heading">
-                    {mode === "signUp" ? "Create your account" : "Welcome back"}
+                    {!accountEmailEnabled ? "Try Tablio" : mode === "signUp" ? "Create your account" : "Welcome back"}
                   </h2>
                   <p className="hint auth-subtext">
-                    {mode === "signUp" ? "Start splitting bills in seconds" : "Sign in to continue"}
+                    {!accountEmailEnabled
+                      ? "Explore a private workspace with sample bills."
+                      : mode === "signUp" ? "Start splitting bills in seconds" : "Sign in to continue"}
                   </p>
+
+                  <button
+                    type="button"
+                    className={`${accountEmailEnabled ? "ghost" : "primary"} full-width`}
+                    onClick={handleStartDemo}
+                    disabled={isBusy || meLoading}
+                  >
+                    {demoLoading ? "Opening demo…" : "Try demo account"}
+                  </button>
 
                   <div className="field">
                     <label htmlFor="email">Email</label>
-                    <div className={`input-with-icon${helperText ? " input-error" : ""}`}>
+                    <div className={`input-with-icon${fieldErrors.email ? " input-error" : ""}`}>
                       <Mail size={16} />
                       <input
                         id="email"
                         type="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                        }}
                         placeholder="you@example.com"
                         autoComplete="email"
                         required
                         disabled={isBusy}
+                        aria-invalid={!!fieldErrors.email}
+                        aria-describedby={fieldErrors.email ? "email-error" : undefined}
                       />
                     </div>
+                    {fieldErrors.email && (
+                      <p id="email-error" className="field-error" aria-live="polite">
+                        {fieldErrors.email}
+                      </p>
+                    )}
                   </div>
 
                   <div className="field">
                     <label htmlFor="password">Password</label>
-                    <div className={`input-with-icon${helperText ? " input-error" : ""}`}>
+                    <div className={`input-with-icon${fieldErrors.password ? " input-error" : ""}`}>
                       <Lock size={16} />
                       <input
                         id="password"
                         type={showPassword ? "text" : "password"}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimum 8 characters"
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }}
+                        placeholder={mode === "signUp" ? "Minimum 8 characters" : "Your password"}
                         autoComplete={mode === "signIn" ? "current-password" : "new-password"}
                         required
                         disabled={isBusy}
+                        aria-invalid={!!fieldErrors.password}
+                        aria-describedby={fieldErrors.password ? "password-error" : undefined}
                       />
                       <button
                         type="button"
@@ -226,42 +323,58 @@ export default function AuthPage() {
                         <span className={`pw-strength-label ${strengthClass}`} aria-hidden="true">{strengthLabel}</span>
                       </div>
                     )}
+                    {fieldErrors.password && (
+                      <p id="password-error" className="field-error" aria-live="polite">
+                        {fieldErrors.password}
+                      </p>
+                    )}
                   </div>
 
                   {mode === "signUp" && (
                     <div className="field">
                       <label htmlFor="name">Name <span className="hint">(optional)</span></label>
-                      <div className="input-with-icon">
+                      <div className={`input-with-icon${fieldErrors.name ? " input-error" : ""}`}>
                         <UserRound size={16} />
                         <input
                           id="name"
                           value={name}
-                          onChange={(e) => setName(e.target.value)}
+                          onChange={(e) => {
+                            setName(e.target.value);
+                            if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                          }}
                           placeholder="Your display name"
                           autoComplete="name"
                           disabled={isBusy}
+                          maxLength={80}
+                          aria-invalid={!!fieldErrors.name}
+                          aria-describedby={fieldErrors.name ? "name-error" : undefined}
                         />
                       </div>
+                      {fieldErrors.name && (
+                        <p id="name-error" className="field-error" aria-live="polite">
+                          {fieldErrors.name}
+                        </p>
+                      )}
                     </div>
                   )}
 
-                  {helperText && (
+                  {formError && (
                     <p className="hint error" aria-live="polite">
-                      <AlertCircle size={14} /> {helperText}
+                      <AlertCircle size={14} /> {formError}
                     </p>
                   )}
-                  {formMessage && (
-                    <p className="hint success" aria-live="polite">
-                      <CheckCircle2 size={14} /> {formMessage}
-                    </p>
-                  )}
-
-                  <button type="submit" className="primary full-width" disabled={isBusy || !email || !password}>
+                  <button type="submit" className={`${accountEmailEnabled ? "primary" : "ghost"} full-width`} disabled={isBusy}>
                     {buttonLabel}
                     {isBusy && <Loader2 className="spin" size={16} />}
                   </button>
 
-                  <p className="hint auth-switch">
+                  {mode === "signIn" && !capabilitiesLoading && accountEmailEnabled && (
+                    <Link className="auth-help-link" to="/auth/forgot-password">
+                      Forgot password?
+                    </Link>
+                  )}
+
+                  {!capabilitiesLoading && accountEmailEnabled && <p className="hint auth-switch">
                     {mode === "signUp" ? "Already have an account? " : "Don\u2019t have an account? "}
                     <button
                       type="button"
@@ -271,7 +384,7 @@ export default function AuthPage() {
                     >
                       {mode === "signUp" ? "Sign in" : "Sign up"}
                     </button>
-                  </p>
+                  </p>}
                 </form>
               )}
             </div>

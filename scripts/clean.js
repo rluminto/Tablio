@@ -5,16 +5,27 @@ const root = path.resolve(__dirname, "..");
 const includeDeps = process.argv.includes("--deps");
 
 const targets = [
+  "coverage",
+  "test-results",
+  "playwright-report",
+  "blob-report",
+  ".codex-screenshots",
+  ".turbo",
+  ".vite",
+  ".vercel",
   "apps/api/dist",
+  "apps/api/coverage",
   "apps/web/dist",
-  "apps/worker/dist",
+  "apps/web/coverage",
   "packages/shared/dist",
+  "packages/shared/coverage",
   "apps/web/playwright-report",
+  "apps/web/blob-report",
   "apps/web/test-results",
+  "apps/web/.vite",
   "apps/api/dev-server.log",
   "apps/web/vite-dev.log",
   "apps/web/vite-dev.err.log",
-  "apps/worker/dev-server.log",
   "current_api_test.txt",
 ];
 
@@ -23,7 +34,6 @@ if (includeDeps) {
     "node_modules",
     "apps/api/node_modules",
     "apps/web/node_modules",
-    "apps/worker/node_modules",
     "packages/shared/node_modules",
   );
 }

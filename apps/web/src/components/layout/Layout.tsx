@@ -38,6 +38,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
   const { isAuthenticated, logout, user } = useAuth();
   const showAppShell = isAuthenticated && !minimal;
   const navItems = showAppShell ? appNavItems : publicNavItems;
+  const showTopbarNewBill = isAuthenticated && location.pathname !== "/dashboard";
 
   const handleLogout = () => {
     logout();
@@ -84,6 +85,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
               <NavLink
                 key={item.to}
                 to={item.to}
+                end={item.to === "/"}
                 className={({ isActive }) => cn("app-nav-link", isActive && "active")}
               >
                 <item.icon size={18} aria-hidden="true" />
@@ -99,7 +101,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
               </div>
               <div>
                 <strong>{user?.name || "Signed in"}</strong>
-                <span>{user?.email}</span>
+                <span>{user?.isDemo ? "Temporary workspace" : user?.email}</span>
               </div>
             </div>
             <button type="button" className="app-nav-link app-nav-link-danger" onClick={handleLogout}>
@@ -125,6 +127,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.to === "/"}
                   className={({ isActive }) => cn("public-nav-link", isActive && "active")}
                 >
                   <item.icon size={16} aria-hidden="true" />
@@ -143,7 +146,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
           )}
 
           <div className="topbar-actions">
-            {isAuthenticated && (
+            {showTopbarNewBill && (
               <button type="button" className="topbar-primary" onClick={handleNewBill}>
                 <Plus size={16} aria-hidden="true" />
                 <span>New bill</span>
@@ -152,7 +155,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
           </div>
         </header>
 
-        <main id="main-content" className={cn("app-main", minimal && "app-main-minimal")}>
+        <main id="main-content" className={cn("app-main", minimal && "app-main-minimal")} tabIndex={-1}>
           {(title || subtitle) && (
             <div className="page-header">
               {title && <h1 className="page-title">{title}</h1>}
@@ -175,6 +178,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
             <NavLink
               key={item.to}
               to={item.to}
+              end={item.to === "/"}
               className={({ isActive }) => cn("mobile-bottom-link", isActive && "active")}
             >
               <item.icon size={18} aria-hidden="true" />

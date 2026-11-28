@@ -4,9 +4,12 @@ import { ApolloProvider } from "@apollo/client";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { client } from "./lib/apollo";
+import { installGlobalErrorReporting } from "./lib/error-reporting";
 import "./app.css";
 import "./styles.css";
 import "./modern.css";
+
+installGlobalErrorReporting();
 
 const root = document.getElementById("root");
 if (!root) {

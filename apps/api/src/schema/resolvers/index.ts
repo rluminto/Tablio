@@ -1,8 +1,10 @@
 import { authResolvers } from "./auth.js";
 import { billResolvers } from "./bill.js";
+import { demoResolvers } from "./demo.js";
 import { friendResolvers } from "./friend.js";
 import { groupResolvers } from "./group.js";
 import { subscriptionResolvers } from "./subscription.js";
+import { telemetryResolvers } from "./telemetry.js";
 
 export const resolvers = {
   Query: {
@@ -13,9 +15,11 @@ export const resolvers = {
   },
   Mutation: {
     ...authResolvers.Mutation,
+    ...demoResolvers.Mutation,
     ...billResolvers.Mutation,
     ...groupResolvers.Mutation,
     ...friendResolvers.Mutation,
+    ...telemetryResolvers.Mutation,
   },
   Subscription: subscriptionResolvers.Subscription,
   Bill: billResolvers.Bill,

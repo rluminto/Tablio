@@ -3,25 +3,25 @@
 @theme {
   --font-sans: "Space Grotesk", "Segoe UI", sans-serif;
 
-  --color-bg: #14120f;
-  --color-panel: rgba(255, 248, 237, 0.04);
-  --color-panel-strong: rgba(255, 248, 237, 0.07);
-  --color-surface: #1c1917;
-  --color-text: #ede8e3;
-  --color-muted: #9a938b;
-  --color-accent: #d4a574;
-  --color-accent-strong: #c49362;
-  --color-error: #d98c8c;
-  --color-warning: #d4a055;
-  --color-success: #8aad96;
-  --color-border: rgba(255, 248, 237, 0.07);
+  --color-bg: #0f1417;
+  --color-panel: rgba(248, 250, 252, 0.04);
+  --color-panel-strong: rgba(248, 250, 252, 0.07);
+  --color-surface: #151b20;
+  --color-text: #f4f7f8;
+  --color-muted: #aebbc3;
+  --color-accent: #6ee7b7;
+  --color-accent-strong: #34d399;
+  --color-error: #fb7185;
+  --color-warning: #f6c177;
+  --color-success: #7dd3a8;
+  --color-border: rgba(248, 250, 252, 0.07);
 }
 
 /* ─── Base styles ─── */
 body {
   font-family: var(--font-sans);
-  background: radial-gradient(ellipse at 20% 0%, rgba(212, 165, 116, 0.04), transparent 50%),
-    linear-gradient(180deg, #14120f 0%, #12100d 100%);
+  background: radial-gradient(ellipse at 20% 0%, rgba(110, 231, 183, 0.04), transparent 50%),
+    linear-gradient(180deg, #0f1417 0%, #0d1215 100%);
   color: var(--color-text);
   min-height: 100vh;
 }
@@ -46,17 +46,17 @@ body {
 
 /* ─── Global animations ─── */
 @keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 1; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; }
+  from { opacity: 1; }
   to { opacity: 1; }
 }
 
 @keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.97); }
+  from { opacity: 1; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -66,7 +66,7 @@ body {
 }
 
 @keyframes slideInRight {
-  from { opacity: 0; transform: translateX(20px); }
+  from { opacity: 1; transform: translateX(20px); }
   to { opacity: 1; transform: translateX(0); }
 }
 

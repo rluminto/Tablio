@@ -3,8 +3,7 @@ import { afterAll, beforeAll, vi } from "vitest";
 
 if (typeof globalThis !== "undefined") {
 	// Suppress Apollo Client dev-only warnings in tests.
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	(globalThis as any).__DEV__ = false;
+	(globalThis as typeof globalThis & { __DEV__?: boolean }).__DEV__ = false;
 }
 
 const noisyPatterns = ["addTypename", "canonizeResults", "go.apollo.dev/c/err#"];

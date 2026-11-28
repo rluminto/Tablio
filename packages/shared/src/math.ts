@@ -4,31 +4,42 @@ export function distributeProportional(
   totalCents: number,
   weights: ParticipantWeight[],
 ): Record<string, number> {
+  if (!Number.isSafeInteger(totalCents)) throw new Error("Total must be a safe integer number of cents");
   if (totalCents === 0) return Object.fromEntries(weights.map((w) => [w.participantId, 0]));
-  const positive = weights.filter((w) => w.weight > 0);
+  const positive = weights.filter((w) => Number.isFinite(w.weight) && w.weight > 0);
   if (positive.length === 0) {
     throw new Error("At least one weight must be positive");
   }
-  const totalWeight = positive.reduce((acc, w) => acc + w.weight, 0);
-  const allocations = positive.map((w) => {
-    const raw = (totalCents * w.weight) / totalWeight;
-    const floor = Math.floor(raw);
-    const fractional = raw - floor;
-    return { id: w.participantId, floor, fractional };
+  // Put decimal weights on a common integer scale so exact ties stay exact.
+  const weightsWithScale = positive.map(({ participantId, weight }) => {
+    const [mantissa, exponent = "0"] = weight.toString().split("e");
+    const [integer, fraction = ""] = mantissa.split(".");
+    return { participantId, weight: BigInt(integer + fraction), exponent: Number(exponent) - fraction.length };
   });
-  const sumFloor = allocations.reduce((acc, a) => acc + a.floor, 0);
-  let remainder = totalCents - sumFloor;
+  const commonExponent = weightsWithScale.reduce((min, { exponent }) => Math.min(min, exponent), 0);
+  const combined = new Map<string, bigint>();
+  for (const { participantId, weight, exponent } of weightsWithScale) {
+    const scaled = weight * 10n ** BigInt(exponent - commonExponent);
+    combined.set(participantId, (combined.get(participantId) ?? 0n) + scaled);
+  }
+  const total = BigInt(totalCents);
+  const totalWeight = [...combined.values()].reduce((sum, weight) => sum + weight, 0n);
+  const allocations = [...combined].map(([id, weight]) => {
+    const scaled = total * weight;
+    const quotient = scaled / totalWeight;
+    const remainder = scaled % totalWeight;
+    return remainder < 0n
+      ? { id, floor: quotient - 1n, remainder: remainder + totalWeight }
+      : { id, floor: quotient, remainder };
+  });
+  const leftover = Number(total - allocations.reduce((sum, allocation) => sum + allocation.floor, 0n));
   allocations.sort((a, b) => {
-    if (b.fractional === a.fractional) return a.id.localeCompare(b.id);
-    return b.fractional - a.fractional;
+    if (a.remainder !== b.remainder) return a.remainder > b.remainder ? -1 : 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
-  const result: Record<string, number> = {};
-  allocations.forEach((a) => {
-    const add = remainder > 0 ? 1 : 0;
-    result[a.id] = a.floor + add;
-    if (remainder > 0) remainder -= 1;
-  });
-  return result;
+  return Object.fromEntries(allocations.map(({ id, floor }, index) => [
+    id, Number(floor + (index < leftover ? 1n : 0n)),
+  ]));
 }
 
 export function distributeEven(totalCents: number, participantIds: string[]): Record<string, number> {

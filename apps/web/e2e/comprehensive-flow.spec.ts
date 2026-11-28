@@ -1,12 +1,18 @@
 import { test, expect, BrowserContext } from '@playwright/test';
 
+test.skip(
+  process.env.RUN_LIVE_E2E !== "true",
+  "Set RUN_LIVE_E2E=true with a migrated DATABASE_URL to run the live API/database flow.",
+);
+test.describe.configure({ timeout: 60_000 });
+
 // Use a shared timestamp to keep the two users unique but related to this test run.
 const executionId = Date.now();
 const aliceEmail = `alice_${executionId}@example.com`;
 const bobEmail = `bob_${executionId}@example.com`;
 const password = "SecurePassword@123!";
 
-async function registerAndLogin(context: BrowserContext, email: string, name: string) {
+async function registerAndLogin(context: BrowserContext, email: string, name?: string) {
   const page = await context.newPage();
   await page.goto('/auth');
 
@@ -15,7 +21,7 @@ async function registerAndLogin(context: BrowserContext, email: string, name: st
 
   await page.getByPlaceholder(/you@example.com/i).fill(email);
   await page.getByPlaceholder(/Minimum 8 characters/i).fill(password);
-  await page.getByPlaceholder(/Your display name/i).fill(name);
+  if (name) await page.getByPlaceholder(/Your display name/i).fill(name);
   
   await page.getByRole('button', { name: 'Create account' }).click();
 
@@ -31,9 +37,20 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   const aliceContext = await browser.newContext();
   const alicePage = await registerAndLogin(aliceContext, aliceEmail, 'Alice');
 
-  // --- 2. Bob signs up ---
+  // --- 2. Bob signs up without an optional name ---
   const bobContext = await browser.newContext();
-  const bobPage = await registerAndLogin(bobContext, bobEmail, 'Bob');
+  const bobPage = await registerAndLogin(bobContext, bobEmail);
+  await bobPage.reload();
+  await expect(bobPage.getByRole('heading', { name: /your bills/i })).toBeVisible();
+  await bobPage.getByRole('button', { name: 'Log out', exact: true }).click();
+  await expect(bobPage).toHaveURL(/\/auth$/);
+  await bobPage.getByLabel('Email', { exact: true }).fill(bobEmail);
+  await bobPage.getByLabel('Password', { exact: true }).fill('wrong-password');
+  await bobPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(bobPage.getByText(/invalid email or password|invalid credentials/i)).toBeVisible();
+  await bobPage.getByLabel('Password', { exact: true }).fill(password);
+  await bobPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(bobPage).toHaveURL(/\/dashboard$/);
 
   // --- 3. Alice sends Bob a friend request ---
   await alicePage.getByRole('link', { name: 'Friends' }).click();
@@ -71,16 +88,24 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   await alicePage.getByRole('button', { name: 'Add member' }).click();
   await expect(alicePage.locator('.participant-name', { hasText: 'Charlie' })).toBeVisible({ timeout: 15000 });
 
+  await alicePage.getByRole('button', { name: 'Create invite code' }).click();
+  const codeField = alicePage.getByRole('textbox', { name: 'Invite code for E2E Group Trip' });
+  await expect(codeField).toBeVisible();
+  const code = await codeField.inputValue();
+  await bobPage.getByRole('link', { name: 'Groups' }).click();
+  await bobPage.getByLabel('Group invite code').fill(code);
+  await bobPage.getByRole('button', { name: 'Join group' }).click();
+  await expect(bobPage.locator('.group-card-name', { hasText: 'E2E Group Trip' })).toBeVisible();
+
   // --- 6. Alice creates a new Bill in the group ---
   await alicePage.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await alicePage.getByRole('main').getByRole('button', { name: /new bill/i }).click();
   
   await alicePage.getByPlaceholder('e.g. Dinner at Luigi\'s').fill('Test E2E Bill');
   
-  // Select the group because we created one! (Select by index to avoid label match issues)
-  await alicePage.locator('select').selectOption({ index: 1 });
+  await alicePage.getByLabel(/Group \(optional\)/i).selectOption({ label: 'E2E Group Trip (3 people)' });
 
-  await alicePage.getByRole('button', { name: 'Create Bill' }).click({ force: true });
+  await alicePage.getByRole('button', { name: 'Create Bill' }).click();
 
   // We should be redirected to the Bill Details page
   await expect(alicePage).toHaveURL(/\/bill\/[a-zA-Z0-9_-]+/);
@@ -97,6 +122,7 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   // Add tax to cover adjustment behavior too.
   await alicePage.getByRole('spinbutton', { name: 'Tax amount' }).fill('4.40');
   await alicePage.getByRole('spinbutton', { name: 'Tax amount' }).press('Enter');
+  await expect(alicePage.getByText('Adjustments updated!')).toBeVisible();
 
   // --- 8. Alice goes to Summary & Settles Up ---
   await alicePage.locator('.continue-to-summary-btn').click();
@@ -106,6 +132,14 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   await expect(alicePage.getByRole('heading', { name: 'Test E2E Bill' })).toBeVisible();
   await expect(alicePage.getByText('Who pays whom')).toBeVisible();
   await expect(alicePage.getByText('Charlie').first()).toBeVisible();
+  await expect(alicePage.locator('.summary-hero-copy strong')).toHaveText('$59.40');
+  await expect(alicePage.locator('.summary-breakdown-total strong')).toHaveCount(3);
+  const balances = await alicePage.locator('.summary-breakdown-total strong').allTextContents();
+  expect(balances.sort()).toEqual(['$19.79', '$19.80', '$19.81']);
+  const debtorBalances = await alicePage.locator('.summary-breakdown-card')
+    .filter({ hasText: 'Owes share' }).locator('.summary-breakdown-total strong').allTextContents();
+  await expect(alicePage.locator('.settlement-flow-amount')).toHaveCount(2);
+  expect((await alicePage.locator('.settlement-flow-amount').allTextContents()).sort()).toEqual(debtorBalances.sort());
 
   // Alice is the payer, so she can close the bill after reviewing the payback plan.
   await alicePage.getByRole('button', { name: /settle anyway/i }).click();
@@ -113,4 +147,33 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   
   // Verify it says settled
   await expect(alicePage.getByText('Settled', { exact: true })).toBeVisible({ timeout: 15000 });
+  await aliceContext.close();
+  await bobContext.close();
+});
+
+test('one-click demos start with private, editable examples', async ({ browser }) => {
+  const first = await browser.newContext();
+  const second = await browser.newContext();
+  const firstPage = await first.newPage();
+  const secondPage = await second.newPage();
+  for (const page of [firstPage, secondPage]) {
+    await page.goto('/auth');
+    await page.getByRole('button', { name: 'Try demo account' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText('Dinner at Juniper', { exact: true })).toBeVisible();
+    await expect(page.getByText('First-night groceries', { exact: true })).toBeVisible();
+  }
+
+  await firstPage.getByText('Dinner at Juniper', { exact: true }).click();
+  await firstPage.getByRole('link', { name: 'Edit bill', exact: true }).click();
+  const billUrl = firstPage.url();
+  await firstPage.getByRole('button', { name: 'Rename bill Dinner at Juniper' }).click();
+  await firstPage.getByRole('textbox', { name: 'Bill title' }).fill('My demo dinner');
+  await firstPage.getByRole('textbox', { name: 'Bill title' }).press('Enter');
+  await expect(firstPage.getByText('My demo dinner', { exact: true })).toBeVisible();
+  await expect(secondPage.getByText('Dinner at Juniper', { exact: true })).toBeVisible();
+  await secondPage.goto(billUrl);
+  await expect(secondPage.getByText('You do not have access to this bill')).toBeVisible();
+  await first.close();
+  await second.close();
 });

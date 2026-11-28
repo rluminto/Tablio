@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { distributeProportional, distributeEven } from "../math";
 
 describe("distributeProportional", () => {
+  it("combines duplicate weights without losing cents", () => {
+    expect(distributeProportional(100, [
+      { participantId: "alice", weight: 1 },
+      { participantId: "alice", weight: 1 },
+      { participantId: "bob", weight: 1 },
+    ])).toEqual({ alice: 67, bob: 33 });
+  });
   it("distributes evenly with equal weights", () => {
     const result = distributeProportional(1000, [
       { participantId: "a", weight: 1 },

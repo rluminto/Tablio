@@ -1,138 +1,129 @@
-import type { Prisma } from "@prisma/client";
 import { GraphQLError } from "graphql";
 import { z } from "zod";
 import type { Context } from "../../context.js";
 import { publishBillUpdate } from "../../pubsub.js";
+import { assertBillVersion, editBill, nextBillVersion, requireUser } from "../guards.js";
 import {
   AddItemInputSchema,
-  AdjustmentInputSchema,
   SetAdjustmentsInputSchema,
   SetItemParticipantsInputSchema,
   UpdateItemInputSchema,
-  ItemShareInputSchema,
 } from "../inputs.js";
+import { assertBillMoney, billSubtotal, saveBillMoneyEdit } from "../settlements.js";
 import { assertNonEmptyShares } from "../utils.js";
-import { requireBillOpen, validateShareParticipants } from "../guards.js";
 
-type ItemShareInput = z.infer<typeof ItemShareInputSchema>;
 type AddItemInput = z.infer<typeof AddItemInputSchema>;
 type SetItemParticipantsInput = z.infer<typeof SetItemParticipantsInputSchema>;
-type AdjustmentInput = z.infer<typeof AdjustmentInputSchema>;
 type SetAdjustmentsInput = z.infer<typeof SetAdjustmentsInputSchema>;
 type UpdateItemInput = z.infer<typeof UpdateItemInputSchema>;
 
+async function findItemBillId(itemId: string, ctx: Context) {
+  requireUser(ctx);
+  const item = await ctx.prisma.item.findUnique({ where: { id: itemId }, select: { billId: true } });
+  if (!item) throw new GraphQLError("Item not found", { extensions: { code: "NOT_FOUND" } });
+  return item.billId;
+}
+
+function findBillItem<T extends { id: string }>(items: T[], itemId: string) {
+  const item = items.find(({ id }) => id === itemId);
+  if (!item) throw new GraphQLError("Item not found", { extensions: { code: "NOT_FOUND" } });
+  return item;
+}
+
+function validateShares(shares: AddItemInput["shares"], participants: Array<{ id: string }>) {
+  assertNonEmptyShares(shares);
+  const participantIds = new Set(participants.map(({ id }) => id));
+  if (shares.some(({ participantId }) => !participantIds.has(participantId))) {
+    throw new GraphQLError("Select participants from this bill", { extensions: { code: "VALIDATION_ERROR" } });
+  }
+}
+
 export const itemMutations = {
   addItem: async (_parent: unknown, { input }: { input: AddItemInput }, ctx: Context) => {
-    const data = AddItemInputSchema.parse(input);
-    await requireBillOpen(data.billId, ctx);
-    assertNonEmptyShares(data.shares);
-    await validateShareParticipants(data.billId, data.shares, ctx);
-
-    const item = await ctx.prisma.item.create({
-      data: {
-        billId: data.billId,
-        name: data.name,
-        unitPriceCents: data.unitPriceCents,
-        quantity: data.quantity ?? 1,
-        shares: {
-          create: data.shares.map((s: ItemShareInput) => ({
-            participantId: s.participantId,
-            shareWeight: s.shareWeight,
-          })),
-        },
-      },
-      include: { shares: true },
+    const { billId, expectedBillUpdatedAt, shares, ...data } = AddItemInputSchema.parse(input);
+    const item = await editBill(ctx, billId, async (tx, bill) => {
+      assertBillVersion(bill, expectedBillUpdatedAt);
+      validateShares(shares, bill.participants);
+      assertBillMoney(billSubtotal([...bill.items, data]), bill.adjustments);
+      const created = await tx.item.create({
+        data: { ...data, billId, shares: { create: shares } },
+        include: { shares: true },
+      });
+      await saveBillMoneyEdit(tx, bill);
+      return created;
     });
-    publishBillUpdate(data.billId, "ITEM_ADDED");
+    publishBillUpdate(billId, "ITEM_ADDED");
     return item;
   },
 
   updateItem: async (_parent: unknown, { input }: { input: UpdateItemInput }, ctx: Context) => {
-    const data = UpdateItemInputSchema.parse(input);
-    const existing = await ctx.prisma.item.findUnique({ where: { id: data.itemId } });
-    if (!existing) {
-      throw new GraphQLError("Item not found", { extensions: { code: "NOT_FOUND" } });
-    }
-
-    await requireBillOpen(existing.billId, ctx);
-
-    const updateData: Prisma.ItemUpdateInput = {};
-    if (data.name !== undefined) updateData.name = data.name;
-    if (data.unitPriceCents !== undefined) updateData.unitPriceCents = data.unitPriceCents;
-    if (data.quantity !== undefined) updateData.quantity = data.quantity;
-
-    const item = await ctx.prisma.item.update({
-      where: { id: data.itemId },
-      data: updateData,
-      include: { shares: true },
+    const { itemId, expectedBillUpdatedAt, ...data } = UpdateItemInputSchema.parse(input);
+    const billId = await findItemBillId(itemId, ctx);
+    const item = await editBill(ctx, billId, async (tx, bill) => {
+      assertBillVersion(bill, expectedBillUpdatedAt);
+      const current = findBillItem(bill.items, itemId);
+      const replacement = { ...current, ...data };
+      assertBillMoney(billSubtotal(bill.items.map((item) => item.id === itemId ? replacement : item)), bill.adjustments);
+      const updated = await tx.item.update({ where: { id: itemId }, data, include: { shares: true } });
+      if (replacement.unitPriceCents !== current.unitPriceCents || replacement.quantity !== current.quantity) {
+        await saveBillMoneyEdit(tx, bill);
+      } else {
+        await tx.bill.update({ where: { id: billId }, data: { updatedAt: nextBillVersion(bill) } });
+      }
+      return updated;
     });
-    publishBillUpdate(existing.billId, "ITEM_UPDATED");
+    publishBillUpdate(billId, "ITEM_UPDATED");
     return item;
   },
 
-  deleteItem: async (_parent: unknown, { itemId }: { itemId: string }, ctx: Context) => {
-    const existing = await ctx.prisma.item.findUnique({ where: { id: itemId } });
-    if (!existing) {
-      throw new GraphQLError("Item not found", { extensions: { code: "NOT_FOUND" } });
-    }
-
-    await requireBillOpen(existing.billId, ctx);
-
-    await ctx.prisma.$transaction(async (tx) => {
-      await tx.itemShare.deleteMany({ where: { itemId } });
+  deleteItem: async (
+    _parent: unknown,
+    { itemId, expectedBillUpdatedAt }: { itemId: string; expectedBillUpdatedAt?: Date },
+    ctx: Context,
+  ) => {
+    const billId = await findItemBillId(itemId, ctx);
+    await editBill(ctx, billId, async (tx, bill) => {
+      assertBillVersion(bill, expectedBillUpdatedAt);
+      findBillItem(bill.items, itemId);
+      assertBillMoney(billSubtotal(bill.items.filter(({ id }) => id !== itemId)), bill.adjustments);
       await tx.item.delete({ where: { id: itemId } });
+      await saveBillMoneyEdit(tx, bill);
     });
-    publishBillUpdate(existing.billId, "ITEM_DELETED");
+    publishBillUpdate(billId, "ITEM_DELETED");
     return true;
   },
 
   setItemParticipants: async (_parent: unknown, { input }: { input: SetItemParticipantsInput }, ctx: Context) => {
-    const data = SetItemParticipantsInputSchema.parse(input);
-    const itemId = data.itemId;
-    assertNonEmptyShares(data.shares);
-
-    const existing = await ctx.prisma.item.findUnique({ where: { id: itemId } });
-    if (!existing) {
-      throw new GraphQLError("Item not found", { extensions: { code: "NOT_FOUND" } });
-    }
-
-    await requireBillOpen(existing.billId, ctx);
-    await validateShareParticipants(existing.billId, data.shares, ctx);
-
-    const item = await ctx.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.itemShare.deleteMany({ where: { itemId } });
-      const updated = await tx.item.update({
+    const { itemId, shares, expectedBillUpdatedAt } = SetItemParticipantsInputSchema.parse(input);
+    const billId = await findItemBillId(itemId, ctx);
+    const updated = await editBill(ctx, billId, async (tx, bill) => {
+      assertBillVersion(bill, expectedBillUpdatedAt);
+      findBillItem(bill.items, itemId);
+      validateShares(shares, bill.participants);
+      const item = await tx.item.update({
         where: { id: itemId },
-        data: {
-          shares: {
-            create: data.shares.map((s: ItemShareInput) => ({ participantId: s.participantId, shareWeight: s.shareWeight })),
-          },
-        },
+        data: { shares: { deleteMany: {}, create: shares } },
         include: { shares: true },
       });
-      return updated;
+      await saveBillMoneyEdit(tx, bill);
+      return item;
     });
-    publishBillUpdate(item.billId, "ITEM_UPDATED");
-    return item;
+    publishBillUpdate(billId, "ITEM_UPDATED");
+    return updated;
   },
 
   setAdjustments: async (_parent: unknown, { input }: { input: SetAdjustmentsInput }, ctx: Context) => {
-    const data = SetAdjustmentsInputSchema.parse(input);
-    const billId = data.billId;
-    await requireBillOpen(billId, ctx);
-
-    await ctx.prisma.adjustment.deleteMany({ where: { billId } });
-    if (data.adjustments.length === 0) {
-      publishBillUpdate(billId, "ADJUSTMENT_CHANGED");
-      return [];
-    }
-    const adjustments = await ctx.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.adjustment.createMany({
-        data: data.adjustments.map((a: AdjustmentInput) => ({ billId, type: a.type, amountCents: a.amountCents, allocation: a.allocation })),
-      });
-      return tx.adjustment.findMany({ where: { billId } });
+    const { billId, adjustments, expectedBillUpdatedAt } = SetAdjustmentsInputSchema.parse(input);
+    const updated = await editBill(ctx, billId, async (tx, bill) => {
+      assertBillVersion(bill, expectedBillUpdatedAt);
+      assertBillMoney(billSubtotal(bill.items), adjustments);
+      await tx.adjustment.deleteMany({ where: { billId } });
+      if (adjustments.length) {
+        await tx.adjustment.createMany({ data: adjustments.map((adjustment) => ({ ...adjustment, billId })) });
+      }
+      return (await saveBillMoneyEdit(tx, bill)).adjustments;
     });
     publishBillUpdate(billId, "ADJUSTMENT_CHANGED");
-    return adjustments;
+    return updated;
   },
 };

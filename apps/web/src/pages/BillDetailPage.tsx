@@ -21,6 +21,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useRefetchOnFocus } from "../lib/useRefetchOnFocus";
 import QuickAddItem from "../components/bill/QuickAddItem";
 import ItemsList from "../components/bill/ItemsList";
+import ReceiptPanel from "../components/bill/ReceiptPanel";
 import AdjustmentsForm from "../components/bill/AdjustmentsForm";
 import Layout from "../components/layout/Layout";
 import Badge from "../components/ui/Badge";
@@ -446,6 +447,7 @@ export default function BillDetailPage() {
           </div>
 
           <ItemsList bill={bill} onChange={refetch} />
+          {!isFinalized && <ReceiptPanel key={bill.id} billId={bill.id} billUpdatedAt={bill.updatedAt} currency={bill.currency} onBillChanged={refetch} />}
 
           {!isFinalized && (
             <div className="add-item-area">

@@ -3,6 +3,7 @@ import { billResolvers } from "./bill.js";
 import { demoResolvers } from "./demo.js";
 import { friendResolvers } from "./friend.js";
 import { groupResolvers } from "./group.js";
+import { receiptResolvers } from "./receipt.js";
 import { subscriptionResolvers } from "./subscription.js";
 import { telemetryResolvers } from "./telemetry.js";
 
@@ -12,10 +13,12 @@ export const resolvers = {
     ...billResolvers.Query,
     ...groupResolvers.Query,
     ...friendResolvers.Query,
+    ...receiptResolvers.Query,
   },
   Mutation: {
     ...authResolvers.Mutation,
     ...demoResolvers.Mutation,
+    ...receiptResolvers.Mutation,
     ...billResolvers.Mutation,
     ...groupResolvers.Mutation,
     ...friendResolvers.Mutation,

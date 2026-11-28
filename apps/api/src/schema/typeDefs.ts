@@ -285,7 +285,72 @@ export const typeDefs = /* GraphQL */ `
     expectedUpdatedAt: DateTime
   }
 
+  enum ReceiptScanMode {
+    DISABLED
+    SAMPLE
+    UPLOAD
+  }
+
+  enum ReceiptScanStatus {
+    PROCESSING
+    VERIFIED
+    NEEDS_REVIEW
+    FAILED
+  }
+
+  type ReceiptLine {
+    name: String!
+    quantity: Float
+    lineTotalCents: Int
+  }
+
+  type ReceiptDraft {
+    currency: String
+    items: [ReceiptLine!]!
+    discountCents: Int
+    subtotalCents: Int
+    taxCents: Int
+    tipCents: Int
+    totalCents: Int
+  }
+
+  type ReceiptScan {
+    id: ID!
+    status: ReceiptScanStatus!
+    draft: ReceiptDraft
+    modelUsed: String!
+    modelNeedsReview: Boolean!
+    latencyMs: Int
+    estimatedCostUsd: Float
+    subtotalDeltaCents: Int
+    totalDeltaCents: Int
+    errorCode: String
+    appliedAt: DateTime
+  }
+
+  type ReceiptReview {
+    mode: ReceiptScanMode!
+    latest: ReceiptScan
+  }
+
+  input ReceiptLineInput {
+    name: String!
+    quantity: Float
+    lineTotalCents: Int
+  }
+
+  input ReceiptDraftInput {
+    currency: String
+    items: [ReceiptLineInput!]!
+    discountCents: Int
+    subtotalCents: Int
+    taxCents: Int
+    tipCents: Int
+    totalCents: Int
+  }
+
   type Query {
+    receiptReview(billId: ID!): ReceiptReview!
     health: Health!
     appCapabilities: AppCapabilities!
     bill(id: ID!): Bill
@@ -298,6 +363,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
+    applyReceipt(billId: ID!, scanId: ID!, receipt: ReceiptDraftInput!, expectedBillUpdatedAt: DateTime!): Boolean!
     startDemo: AuthPayload!
     signUp(input: SignUpInput!): AuthPayload!
     signIn(input: SignInInput!): AuthPayload!

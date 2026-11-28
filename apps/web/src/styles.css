@@ -3722,6 +3722,86 @@ button.danger:hover {
 .bill-section-v2:nth-child(5) { animation-delay: 0.12s; }
 .bill-section-v2:nth-child(6) { animation-delay: 0.14s; }
 .bill-section-v2:nth-child(7) { animation-delay: 0.16s; }
+
+.receipt-panel {
+  border-block: 1px solid var(--border, #35434a);
+  margin-block: 1rem;
+  padding-block: 1rem;
+}
+
+.receipt-title,
+.receipt-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.receipt-title h3,
+.receipt-editor h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.receipt-preview {
+  max-width: min(100%, 12rem);
+  max-height: 13rem;
+  object-fit: contain;
+  object-position: left center;
+  border-radius: 0.35rem;
+}
+
+.receipt-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.receipt-rows {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.receipt-line {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(3rem, 0.35fr) minmax(5rem, 0.6fr) auto;
+  align-items: end;
+  gap: 0.45rem;
+}
+
+.receipt-line > label,
+.receipt-totals > label {
+  min-width: 0;
+}
+
+.receipt-line input,
+.receipt-totals input {
+  width: 100%;
+}
+
+.receipt-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.6rem;
+}
+
+.receipt-issues {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+}
+
+@media (max-width: 520px) {
+  .receipt-line {
+    grid-template-columns: minmax(3rem, 1fr) minmax(5rem, 1fr) auto;
+  }
+
+  .receipt-line > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
 .bill-section-v2:nth-child(8) { animation-delay: 0.18s; }
 
 .section-label {

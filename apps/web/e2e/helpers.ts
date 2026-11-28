@@ -122,6 +122,9 @@ export async function mockAuthenticatedGraphQL(page: Page) {
       if (operationName === "Bill" || query.includes("query Bill")) {
         return { data: { bill: mockBill } };
       }
+      if (operationName === "ReceiptReview") {
+        return { data: { receiptReview: { mode: "DISABLED", latest: null } } };
+      }
 
       if (operationName === "UpdatePresence" || query.includes("mutation UpdatePresence")) {
         return { data: { updatePresence: true } };

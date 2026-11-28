@@ -27,6 +27,9 @@ const EnvSchema = z.object({
   SMTP_PASS: z.string().optional(),
   ERROR_WEBHOOK_URL: z.string().url().optional(),
   ERROR_WEBHOOK_TOKEN: z.string().optional(),
+  RECEIPT_GEMINI_API_KEY: z.string().trim().min(1).optional(),
+  RECEIPT_SCAN_MODE: z.enum(["sample", "upload"]).default("sample"),
+  RECEIPT_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(12),
 });
 
 export type Env = z.infer<typeof EnvSchema> & { allowedOriginsList: string[] };
@@ -36,6 +39,7 @@ export const env: Env = (() => {
     ...process.env,
     APP_BASE_URL: process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || undefined,
     ERROR_WEBHOOK_URL: process.env.ERROR_WEBHOOK_URL || undefined,
+    RECEIPT_GEMINI_API_KEY: process.env.RECEIPT_GEMINI_API_KEY?.trim() || undefined,
   });
 
   // Enforce strong JWT secret in production

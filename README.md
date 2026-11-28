@@ -34,6 +34,7 @@ Open http://localhost:5173.
 | `pnpm dev:api` | Starts only the GraphQL API |
 | `pnpm dev:web` | Starts only the Vite web app |
 | `pnpm db:seed` | Creates or reuses the local demo fixtures |
+| `pnpm eval:receipts` | Benchmarks the receipt extractor against 12 synthetic receipts |
 | `pnpm typecheck` | Type-checks all workspace packages |
 | `pnpm test` | Runs unit tests; database integration suites are skipped by default |
 | `pnpm test:db` | Runs API integration tests against `DATABASE_URL` |

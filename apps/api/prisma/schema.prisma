@@ -31,6 +31,13 @@ enum AdjustmentAllocation {
   CUSTOM
 }
 
+enum ReceiptScanStatus {
+  PROCESSING
+  VERIFIED
+  NEEDS_REVIEW
+  FAILED
+}
+
 model User {
   id        String   @id @default(cuid())
   email     String   @unique
@@ -127,8 +134,39 @@ model Bill {
   items        Item[]
   adjustments  Adjustment[]
   settlements  Settlement[]
+  receiptScans ReceiptScan[]
 
   payerParticipant BillParticipant? @relation("BillPayer", fields: [payerParticipantId], references: [id])
+}
+
+model ReceiptScan {
+  id                    String   @id @default(cuid())
+  billId                String
+  bill                  Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  status                ReceiptScanStatus
+  extraction            Json?
+  subtotalDeltaCents    Int?
+  totalDeltaCents       Int?
+  modelUsed             String
+  modelNeedsReview      Boolean  @default(false)
+  latencyMs             Int?
+  inputTokens           Int?
+  outputTokens          Int?
+  estimatedCostUsd      Float?
+  errorCode             String?
+  appliedAt             DateTime?
+  createdAt             DateTime @default(now())
+
+  @@index([billId, createdAt])
+}
+
+model ReceiptQuota {
+  scope  String
+  day    DateTime @db.Date
+  count  Int
+
+  @@id([scope, day])
+  @@index([day])
 }
 
 model BillParticipant {

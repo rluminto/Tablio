@@ -1,0 +1,549 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "capturedAt": "2026-11-28T03:33:33.400Z",
+  "summary": {
+    "attempts": 12,
+    "failed": 1,
+    "exactReceipts": 11,
+    "exactReconciliations": 9,
+    "correctReviewStatuses": 11,
+    "monetaryAndCurrencyFieldAccuracy": 0.9166666666666666,
+    "lineAccuracy": 0.9117647058823529,
+    "p50LatencyMs": 4298,
+    "p95LatencyMs": 25019,
+    "costSamples": 11,
+    "averageEstimatedCostUsd": 0.0006176363636363635
+  },
+  "runs": [
+    {
+      "id": "dinner",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1349,
+      "outputTokens": 199,
+      "estimatedCostUsd": 0.00063575,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Margherita pizza",
+            "quantity": 2,
+            "lineTotalCents": 3600
+          },
+          {
+            "name": "Spring vegetables",
+            "quantity": 1,
+            "lineTotalCents": 1400
+          },
+          {
+            "name": "Sparkling lemonade",
+            "quantity": 2,
+            "lineTotalCents": 1200
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 6200,
+        "taxCents": 525,
+        "tipCents": 1200,
+        "totalCents": 7925
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 2315,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "coffee",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1341,
+      "outputTokens": 161,
+      "estimatedCostUsd": 0.00057675,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Oat latte",
+            "quantity": 2,
+            "lineTotalCents": 1050
+          },
+          {
+            "name": "Almond croissant",
+            "quantity": 1,
+            "lineTotalCents": 475
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 1525,
+        "taxCents": 122,
+        "tipCents": 200,
+        "totalCents": 1847
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 24623,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 2,
+          "possible": 2
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "grocery-promo",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": null,
+      "outputTokens": null,
+      "estimatedCostUsd": null,
+      "draft": null,
+      "status": "FAILED",
+      "modelNeedsReview": true,
+      "errorCode": "TIMEOUT",
+      "latencyMs": 25019,
+      "textAccuracy": {
+        "exact": false,
+        "amounts": 0,
+        "lines": {
+          "matched": 0,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": false,
+      "expectedReview": false,
+      "correctReviewStatus": false
+    },
+    {
+      "id": "two-coupons",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1324,
+      "outputTokens": 195,
+      "estimatedCostUsd": 0.0006235,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Tomato soup",
+            "quantity": 3,
+            "lineTotalCents": 1170
+          },
+          {
+            "name": "Crackers",
+            "quantity": 2,
+            "lineTotalCents": 858
+          },
+          {
+            "name": "Pears",
+            "quantity": 1,
+            "lineTotalCents": 650
+          }
+        ],
+        "discountCents": 275,
+        "subtotalCents": 2403,
+        "taxCents": 192,
+        "tipCents": 0,
+        "totalCents": 2595
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 6056,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "one-cent-off",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1331,
+      "outputTokens": 158,
+      "estimatedCostUsd": 0.00056975,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Sandwich",
+            "quantity": 2,
+            "lineTotalCents": 1798
+          },
+          {
+            "name": "Iced tea",
+            "quantity": 1,
+            "lineTotalCents": 350
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 2148,
+        "taxCents": 172,
+        "tipCents": 0,
+        "totalCents": 2321
+      },
+      "status": "NEEDS_REVIEW",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 4150,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 2,
+          "possible": 2
+        }
+      },
+      "reconciliationExact": false,
+      "expectedReview": true,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "large-order",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1349,
+      "outputTokens": 203,
+      "estimatedCostUsd": 0.00064175,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Lunch boxes",
+            "quantity": 24,
+            "lineTotalCents": 34800
+          },
+          {
+            "name": "Fruit platters",
+            "quantity": 3,
+            "lineTotalCents": 11850
+          },
+          {
+            "name": "Delivery",
+            "quantity": 1,
+            "lineTotalCents": 2500
+          }
+        ],
+        "discountCents": 1500,
+        "subtotalCents": 47650,
+        "taxCents": 3812,
+        "tipCents": 0,
+        "totalCents": 51462
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 4298,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "euro-comma",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1349,
+      "outputTokens": 196,
+      "estimatedCostUsd": 0.00063125,
+      "draft": {
+        "currency": "EUR",
+        "items": [
+          {
+            "name": "Cafe creme",
+            "quantity": 2,
+            "lineTotalCents": 840
+          },
+          {
+            "name": "Tarte citron",
+            "quantity": 1,
+            "lineTotalCents": 645
+          },
+          {
+            "name": "Eau minerale",
+            "quantity": 1,
+            "lineTotalCents": 300
+          }
+        ],
+        "discountCents": 100,
+        "subtotalCents": 1685,
+        "taxCents": 170,
+        "tipCents": 0,
+        "totalCents": 1855
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 8974,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "weighted-produce",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1331,
+      "outputTokens": 200,
+      "estimatedCostUsd": 0.00063275,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Apples (lb)",
+            "quantity": 1.35,
+            "lineTotalCents": 447
+          },
+          {
+            "name": "Avocados",
+            "quantity": 3,
+            "lineTotalCents": 597
+          },
+          {
+            "name": "Green grapes (lb)",
+            "quantity": 0.82,
+            "lineTotalCents": 328
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 1372,
+        "taxCents": 0,
+        "tipCents": 0,
+        "totalCents": 1372
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 5439,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "duplicate-lines",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1324,
+      "outputTokens": 230,
+      "estimatedCostUsd": 0.000676,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Tea",
+            "quantity": 1,
+            "lineTotalCents": 250
+          },
+          {
+            "name": "Shoyu ramen",
+            "quantity": 1,
+            "lineTotalCents": 1650
+          },
+          {
+            "name": "Tea",
+            "quantity": 1,
+            "lineTotalCents": 250
+          },
+          {
+            "name": "Miso ramen",
+            "quantity": 1,
+            "lineTotalCents": 1750
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 3900,
+        "taxCents": 312,
+        "tipCents": 800,
+        "totalCents": 5012
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 3576,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 4,
+          "possible": 4
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "cropped-total",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1319,
+      "outputTokens": 152,
+      "estimatedCostUsd": 0.00055775,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Sicilian slice",
+            "quantity": 2,
+            "lineTotalCents": 1300
+          },
+          {
+            "name": "Soda",
+            "quantity": 1,
+            "lineTotalCents": 300
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 1600,
+        "taxCents": 128,
+        "tipCents": 0,
+        "totalCents": null
+      },
+      "status": "NEEDS_REVIEW",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 4005,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 2,
+          "possible": 2
+        }
+      },
+      "reconciliationExact": false,
+      "expectedReview": true,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "faded-scan",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1349,
+      "outputTokens": 196,
+      "estimatedCostUsd": 0.00063125,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Fish tacos",
+            "quantity": 3,
+            "lineTotalCents": 2100
+          },
+          {
+            "name": "Chips and salsa",
+            "quantity": 1,
+            "lineTotalCents": 650
+          },
+          {
+            "name": "Lime soda",
+            "quantity": 2,
+            "lineTotalCents": 600
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 3350,
+        "taxCents": 268,
+        "tipCents": 700,
+        "totalCents": 4318
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 4725,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    },
+    {
+      "id": "complimentary",
+      "modelUsed": "gemini-3.1-flash-lite",
+      "inputTokens": 1324,
+      "outputTokens": 191,
+      "estimatedCostUsd": 0.0006175,
+      "draft": {
+        "currency": "USD",
+        "items": [
+          {
+            "name": "Rice bowl",
+            "quantity": 2,
+            "lineTotalCents": 2398
+          },
+          {
+            "name": "Tap water",
+            "quantity": 1,
+            "lineTotalCents": 0
+          },
+          {
+            "name": "Chili crisp",
+            "quantity": 1,
+            "lineTotalCents": 225
+          }
+        ],
+        "discountCents": 0,
+        "subtotalCents": 2623,
+        "taxCents": 210,
+        "tipCents": 0,
+        "totalCents": 2833
+      },
+      "status": "VERIFIED",
+      "modelNeedsReview": false,
+      "errorCode": null,
+      "latencyMs": 4274,
+      "textAccuracy": {
+        "exact": true,
+        "amounts": 6,
+        "lines": {
+          "matched": 3,
+          "possible": 3
+        }
+      },
+      "reconciliationExact": true,
+      "expectedReview": false,
+      "correctReviewStatus": true
+    }
+  ]
+}

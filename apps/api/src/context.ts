@@ -11,8 +11,11 @@ export interface Context {
 }
 
 export const createContext = ({ request }: { request: Request }): Context => {
-  const authHeader = request.headers.get("authorization") ?? "";
+  return createContextForAuthorization(request.headers.get("authorization") ?? "");
+};
+
+export function createContextForAuthorization(authHeader: string): Context {
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
   const user = token ? verifyToken(token, env.JWT_SECRET) : null;
   return { env, prisma, user, loaders: createLoaders(prisma) };
-};
+}

@@ -24,6 +24,14 @@ Run the database checks against a migrated test database. Push the reviewed rele
 
 The React build uses `VITE_API_URL=/graphql`. The demo config sets `EMAIL_DELIVERY=disabled` and offers one-click access on the sign-in page. Local development uses `EMAIL_DELIVERY=log`. Registered-account deployment with verification and recovery needs an outbound email provider that supports the host's network.
 
+## Receipt scans
+
+Set `RECEIPT_GEMINI_API_KEY` in the Render environment to enable scans. Leave `RECEIPT_SCAN_MODE=sample` for the public demo. It sends the bundled synthetic receipt to Gemini and uses a shared limit of 12 scans per UTC day and two per demo workspace. New scans do not modify a bill until someone reviews and adds the items.
+
+For local upload testing, put the key in `apps/api/.env` and set `RECEIPT_SCAN_MODE=upload`. JPEG, PNG, and WebP images up to 2 MB are accepted. Images go to Gemini for extraction and Tablio stores the extracted fields and scan metadata. See [Gemini API pricing and data use](https://ai.google.dev/gemini-api/docs/pricing) before enabling uploads of real receipts.
+
+Run `pnpm eval:receipts --check-fixtures` to validate the synthetic set without a key, or `pnpm eval:receipts` for real model calls and the [benchmark report](benchmarks/receipts/latest.md).
+
 ## Verify the public URL
 
 1. Open `/health` and `/ready`. Both should return HTTP 200 when the app and database are available.

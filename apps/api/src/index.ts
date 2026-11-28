@@ -14,6 +14,7 @@ import { logger } from "./logger.js";
 import { prisma } from "./prisma.js";
 import { applySecurityHeaders } from "./security-headers.js";
 import { productionWebApp } from "./web-app.js";
+import { handleReceiptScan, receiptScanPath } from "./receipts/http.js";
 
 const webApp = env.NODE_ENV === "production" ? productionWebApp() : null;
 const expectedCodes = new Set([
@@ -94,6 +95,10 @@ const server = createServer((req, res) => {
   });
 
   const pathname = req.url?.split("?")[0] ?? "/";
+  if (pathname === receiptScanPath) {
+    void handleReceiptScan(req, res);
+    return;
+  }
   if (pathname === "/ready" && req.method === "GET") {
     res.setHeader("Content-Type", "application/json");
     void prisma.$queryRaw`SELECT 1`.then(

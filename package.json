@@ -16,6 +16,7 @@
     "build:api": "pnpm --filter @tablio/api build",
     "build:web": "pnpm --filter @tablio/web build",
     "audit:prod": "pnpm audit --prod",
+    "eval:receipts": "pnpm --filter @tablio/api eval:receipts",
     "lint": "pnpm -r lint",
     "test": "pnpm --filter @tablio/shared build && pnpm -r --workspace-concurrency=1 test",
     "db:check": "node scripts/check-db.js",

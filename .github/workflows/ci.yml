@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     name: Verify Tablio
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Supported by the locked Playwright version.
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tablio_test

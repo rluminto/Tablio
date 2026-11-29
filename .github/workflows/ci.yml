@@ -56,10 +56,10 @@ jobs:
       - name: Audit production dependencies
         run: pnpm audit:prod
 
-      - name: Lint and typecheck
+      - name: Typecheck and lint
         run: |
-          pnpm lint
           pnpm typecheck
+          pnpm lint
 
       - name: Apply Prisma migrations
         run: pnpm --filter @tablio/api db:migrate:deploy

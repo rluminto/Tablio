@@ -1,5 +1,6 @@
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, Home, RefreshCw } from "lucide-react";
 import { Component, ErrorInfo, ReactNode } from "react";
+import { reportClientError } from "../lib/error-reporting";
 
 interface Props {
   children: ReactNode;
@@ -27,7 +28,10 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // In production you'd send this to Sentry / LogRocket / etc.
+    reportClientError(error, {
+      componentStack: info.componentStack,
+      source: "react-error-boundary",
+    });
     console.error("[ErrorBoundary]", error, info.componentStack);
   }
 
@@ -40,97 +44,48 @@ export default class ErrorBoundary extends Component<Props, State> {
       if (this.props.fallback) return this.props.fallback;
 
       return (
-        <div
-          style={{
-            minHeight: "100vh",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "#14120f",
-            color: "#ede8e3",
-            fontFamily: '"Space Grotesk", sans-serif',
-            padding: "2rem",
-          }}
+        <main
+          className="error-boundary-shell"
+          role="alert"
+          aria-labelledby="error-boundary-title"
         >
-          <div
-            style={{
-              maxWidth: 480,
-              textAlign: "center",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "1rem",
-            }}
-          >
-            <AlertCircle size={48} color="#d98c8c" />
-            <h1 style={{ fontSize: "1.5rem", margin: 0 }}>
+          <section className="error-boundary-card">
+            <div className="error-boundary-icon" aria-hidden="true">
+              <AlertCircle size={30} />
+            </div>
+            <h1 id="error-boundary-title" className="error-boundary-title">
               Something went wrong
             </h1>
-            <p style={{ color: "#9a938b", margin: 0 }}>
+            <p className="error-boundary-copy">
               An unexpected error occurred. You can try refreshing or click
               below to recover.
             </p>
             {import.meta.env.DEV && this.state.error && (
-              <pre
-                style={{
-                  background: "rgba(255,255,255,0.04)",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  borderRadius: 8,
-                  padding: "1rem",
-                  fontSize: "0.75rem",
-                  textAlign: "left",
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                  maxHeight: 200,
-                  overflow: "auto",
-                  width: "100%",
-                }}
-              >
+              <pre className="error-boundary-debug">
                 {this.state.error.message}
                 {"\n"}
                 {this.state.error.stack}
               </pre>
             )}
-            <div style={{ display: "flex", gap: "0.75rem" }}>
+            <div className="error-boundary-actions">
               <button
                 type="button"
                 onClick={this.handleRetry}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  padding: "0.625rem 1.25rem",
-                  background: "#d4a574",
-                  color: "#14120f",
-                  border: "none",
-                  borderRadius: 8,
-                  fontWeight: 600,
-                  fontSize: "0.875rem",
-                  cursor: "pointer",
-                }}
+                className="error-boundary-button error-boundary-button-primary"
               >
                 <RefreshCw size={16} />
                 Try again
               </button>
-              <button
-                type="button"
-                onClick={() => (window.location.href = "/")}
-                style={{
-                  padding: "0.625rem 1.25rem",
-                  background: "rgba(255,255,255,0.06)",
-                  color: "#e7edf3",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  borderRadius: 8,
-                  fontWeight: 500,
-                  fontSize: "0.875rem",
-                  cursor: "pointer",
-                }}
+              <a
+                href="/"
+                className="error-boundary-button error-boundary-button-secondary"
               >
+                <Home size={16} />
                 Go home
-              </button>
+              </a>
             </div>
-          </div>
-        </div>
+          </section>
+        </main>
       );
     }
 

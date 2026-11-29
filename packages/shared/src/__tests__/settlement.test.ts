@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { optimizeSettlements, type Balances } from "../settlement.js";
+import { computeBillTotals } from "../bill-totals.js";
+import type { Adjustment } from "../types.js";
 
 describe("optimizeSettlements", () => {
   it("returns empty for balanced ledger", () => {
@@ -68,5 +70,32 @@ describe("optimizeSettlements", () => {
   it("handles single-participant (no transfers needed)", () => {
     const balances: Balances = { A: 0 };
     expect(optimizeSettlements(balances)).toEqual([]);
+  });
+
+  it.each(["CENT", "NICKEL", "DOLLAR"] as const)("preserves the payable cents and settles all balances with %s rounding", (rounding) => {
+    const participants = ["payer", "sam", "jordan"];
+    const items = [{ id: "sandwich", unitPriceCents: 899, quantity: 2 }, { id: "tea", unitPriceCents: 395 }];
+    const shares = items.flatMap(({ id }) => participants.map((participantId) => ({
+      itemId: id, participantId, shareWeight: participantId === "sam" ? 2 : 1,
+    })));
+    const adjustments: Adjustment[] = [
+      { type: "DISCOUNT", amountCents: 45, allocation: "EVEN" },
+      { type: "TAX", amountCents: 172, allocation: "SUBTOTAL" },
+      { type: "TIP", amountCents: 17, allocation: "EVEN" },
+    ];
+    const total = 2337;
+    const paid = computeBillTotals(items, shares, adjustments, participants, rounding);
+    expect(Object.values(paid).reduce((sum, cents) => sum + cents, 0)).toBe(total);
+    expect(computeBillTotals([...items].reverse(), [...shares].reverse(), adjustments, [...participants].reverse(), rounding))
+      .toEqual(paid);
+
+    const balances: Balances = { payer: total - paid.payer, jordan: -paid.jordan, sam: -paid.sam };
+    const transfers = optimizeSettlements(balances);
+    for (const { fromParticipantId, toParticipantId, amountCents } of transfers) {
+      expect(Number.isInteger(amountCents) && amountCents > 0).toBe(true);
+      balances[fromParticipantId] += amountCents;
+      balances[toParticipantId] -= amountCents;
+    }
+    expect(balances).toEqual({ payer: 0, jordan: 0, sam: 0 });
   });
 });

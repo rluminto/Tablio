@@ -1,8 +1,8 @@
 import { gql } from "@apollo/client";
 
 export const BILLS_QUERY = gql`
-  query Bills($limit: Int) {
-    bills(limit: $limit) {
+  query Bills($limit: Int, $offset: Int) {
+    bills(limit: $limit, offset: $offset) {
       id
       title
       currency
@@ -41,6 +41,7 @@ export const BILLS_QUERY = gql`
       id
       email
       name
+      emailVerified
     }
   }
 `;
@@ -54,34 +55,8 @@ export const FINALIZE_BILL = gql`
   }
 `;
 
-export const RECEIPT_ITEMS_QUERY = gql`
-  query ReceiptItems($billId: ID!) {
-    receiptItems(billId: $billId) {
-      id
-      billId
-      name
-      unitPriceCents
-      quantity
-      source
-      applied
-      createdAt
-    }
-  }
-`;
-
-export const APPLY_RECEIPT_ITEM = gql`
-  mutation ApplyReceiptItem($input: ApplyReceiptItemInput!) {
-    applyReceiptItem(input: $input) {
-      id
-      name
-      unitPriceCents
-      quantity
-    }
-  }
-`;
-
-export const DISMISS_RECEIPT_ITEM = gql`
-  mutation DismissReceiptItem($receiptItemId: ID!) {
-    dismissReceiptItem(receiptItemId: $receiptItemId)
+export const DEMO_RECEIPT_EXAMPLES = gql`
+  query DemoReceiptExamples {
+    demoReceiptExamples { id title status kind applied }
   }
 `;

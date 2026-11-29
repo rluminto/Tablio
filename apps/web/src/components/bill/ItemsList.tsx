@@ -1,8 +1,9 @@
 import { useMutation } from "@apollo/client";
+import { distributeProportional } from "@tablio/shared";
 import { ChevronDown, ChevronUp, Edit2, Loader2, Package, Trash2, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DELETE_ITEM, SET_ITEM_PARTICIPANTS, UPDATE_ITEM } from "../../graphql/bill";
-import { formatCurrency } from "../../lib/currency";
+import { formatCurrency, parseMoneyCents } from "../../lib/currency";
 import { Bill } from "../../types/bill";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import ConfirmDialog, { useConfirm } from "../ui/ConfirmDialog";
@@ -24,6 +25,12 @@ export default function ItemsList({ bill, onChange }: { bill: Bill; onChange: ()
     },
     onError: (err) => {
       setDeletingId(null);
+      const isConflict = err.graphQLErrors.some((graphQLError) => graphQLError.extensions?.code === "CONFLICT");
+      if (isConflict) {
+        addToast("info", "This bill changed in another session. Refreshing latest version.");
+        onChange();
+        return;
+      }
       addToast("error", err.message);
     },
   });
@@ -36,7 +43,7 @@ export default function ItemsList({ bill, onChange }: { bill: Bill; onChange: ()
       variant: "danger",
       onConfirm: () => {
         setDeletingId(itemId);
-        deleteItem({ variables: { itemId } });
+        deleteItem({ variables: { itemId, expectedBillUpdatedAt: bill.updatedAt } });
       },
     });
   };
@@ -58,6 +65,7 @@ export default function ItemsList({ bill, onChange }: { bill: Bill; onChange: ()
           key={item.id}
           item={item}
           participants={bill.participants}
+          billUpdatedAt={bill.updatedAt}
           onDone={onChange}
           formatter={format}
           onDelete={() => handleDelete(item.id, item.name)}
@@ -73,6 +81,7 @@ export default function ItemsList({ bill, onChange }: { bill: Bill; onChange: ()
 function ItemCard({
   item,
   participants,
+  billUpdatedAt,
   onDone,
   formatter,
   onDelete,
@@ -81,6 +90,7 @@ function ItemCard({
 }: {
   item: Bill["items"][number];
   participants: Bill["participants"];
+  billUpdatedAt: string;
   onDone: () => void;
   formatter: (cents: number) => string;
   onDelete: () => void;
@@ -92,6 +102,8 @@ function ItemCard({
   const [editName, setEditName] = useState(item.name);
   const [editPrice, setEditPrice] = useState((item.unitPriceCents / 100).toFixed(2));
   const [editQty, setEditQty] = useState(item.quantity);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
   const { addToast } = useToast();
 
   const [updateItem, { loading: updating }] = useMutation(UPDATE_ITEM, {
@@ -99,7 +111,15 @@ function ItemCard({
       setEditing(false);
       onDone();
     },
-    onError: (err) => addToast("error", err.message),
+    onError: (err) => {
+      const isConflict = err.graphQLErrors.some((graphQLError) => graphQLError.extensions?.code === "CONFLICT");
+      if (isConflict) {
+        addToast("info", "This bill changed in another session. Refreshing latest version.");
+        onDone();
+        return;
+      }
+      addToast("error", err.message);
+    },
   });
 
   const initialWeights = useMemo(
@@ -116,6 +136,18 @@ function ItemCard({
 
   const [weights, setWeights] = useState<Record<string, number>>(initialWeights);
 
+  useEffect(() => {
+    setEditName(item.name);
+    setEditPrice((item.unitPriceCents / 100).toFixed(2));
+    setEditQty(item.quantity);
+    setEditError(null);
+  }, [item.name, item.quantity, item.unitPriceCents]);
+
+  useEffect(() => {
+    setWeights(initialWeights);
+    setShareError(null);
+  }, [initialWeights]);
+
   const isWeightsDirty = useMemo(() => {
     return JSON.stringify(weights) !== JSON.stringify(initialWeights);
   }, [weights, initialWeights]);
@@ -124,27 +156,50 @@ function ItemCard({
 
   const [setParticipants, { loading: saving, error }] = useMutation(SET_ITEM_PARTICIPANTS, {
     onCompleted: onDone,
+    onError: (err) => {
+      const isConflict = err.graphQLErrors.some((graphQLError) => graphQLError.extensions?.code === "CONFLICT");
+      if (isConflict) {
+        addToast("info", "This bill changed in another session. Refreshing latest version.");
+        onDone();
+        return;
+      }
+      addToast("error", err.message);
+    },
   });
 
   const handleSaveShares = () => {
     const shares = Object.entries(weights)
       .filter(([, w]) => w > 0)
       .map(([participantId, shareWeight]) => ({ participantId, shareWeight }));
-    if (shares.length === 0) return;
-    setParticipants({ variables: { input: { itemId: item.id, shares } } });
+    if (shares.length === 0) {
+      setShareError("Choose at least one person for this item.");
+      return;
+    }
+    setShareError(null);
+    setParticipants({ variables: { input: { itemId: item.id, shares, expectedBillUpdatedAt: billUpdatedAt } } });
   };
 
   const handleSaveEdit = () => {
-    const unitPriceCents = Math.round(parseFloat(editPrice || "0") * 100);
-    if (isNaN(unitPriceCents) || unitPriceCents <= 0) return;
+    const unitPriceCents = parseMoneyCents(editPrice);
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setEditError("Item name is required.");
+      return;
+    }
+    if (isNaN(unitPriceCents) || unitPriceCents <= 0) {
+      setEditError("Enter a valid price.");
+      return;
+    }
     const qty = Math.max(1, Math.round(editQty));
+    setEditError(null);
     updateItem({
       variables: {
         input: {
           itemId: item.id,
-          name: editName,
+          name: trimmedName,
           unitPriceCents,
           quantity: qty,
+          expectedBillUpdatedAt: billUpdatedAt,
         },
       },
     });
@@ -157,12 +212,13 @@ function ItemCard({
 
   const totalCents = item.unitPriceCents * item.quantity;
   const total = formatter(totalCents);
+  const previewWeights = Object.entries(weights).flatMap(([participantId, weight]) =>
+    Number.isFinite(weight) && weight > 0 ? [{ participantId, weight }] : [],
+  );
+  const previewShares = previewWeights.length ? distributeProportional(totalCents, previewWeights) : {};
 
   const estimatedShare = (pid: string) => {
-    const weight = weights[pid] ?? 0;
-    const totalWeight = Object.values(weights).reduce((a, b) => a + (b ?? 0), 0) || 1;
-    const shareCents = Math.round((totalCents * weight) / totalWeight);
-    return formatter(shareCents);
+    return formatter(previewShares[pid] ?? 0);
   };
 
   const currentShares = item.shares
@@ -177,7 +233,11 @@ function ItemCard({
           {editing ? (
             <input
               value={editName}
-              onChange={(e) => setEditName(e.target.value)}
+              onChange={(e) => setEditName(e.target.value.slice(0, 120))}
+              aria-label="Item name"
+              aria-invalid={editError?.includes("name") || undefined}
+              aria-describedby={editError ? `${item.id}-edit-error` : undefined}
+              maxLength={120}
               style={{ fontWeight: 600, width: 120 }}
             />
           ) : (
@@ -185,7 +245,7 @@ function ItemCard({
           )}
           {item.quantity > 1 && <span className="hint">×{item.quantity}</span>}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="item-card-controls">
           <span className="item-card-price">{total}</span>
           {!disabled && (
             <div className="item-card-actions">
@@ -242,6 +302,8 @@ function ItemCard({
                 min="0"
                 value={editPrice}
                 onChange={(e) => setEditPrice(e.target.value)}
+                aria-invalid={editError?.includes("price") || undefined}
+                aria-describedby={editError ? `${item.id}-edit-error` : undefined}
               />
             </label>
             <label className="inline-label">
@@ -254,6 +316,7 @@ function ItemCard({
               />
             </label>
           </div>
+          {editError && <p id={`${item.id}-edit-error`} className="hint error">{editError}</p>}
           <div className="actions" style={{ marginTop: 12 }}>
             <button type="button" className="ghost small" onClick={() => setEditing(false)}>
               Cancel
@@ -286,8 +349,13 @@ function ItemCard({
                     type="number"
                     min={0}
                     value={weights[p.id] ?? 0}
-                    onChange={(e) => setWeights({ ...weights, [p.id]: Math.max(0, Number(e.target.value)) })}
+                    onChange={(e) => {
+                      setWeights({ ...weights, [p.id]: Math.max(0, Number(e.target.value)) });
+                      if (shareError) setShareError(null);
+                    }}
                     style={{ width: 60 }}
+                    aria-invalid={!!shareError || undefined}
+                    aria-describedby={shareError ? `${item.id}-share-error` : undefined}
                   />
                   <span className="hint">≈ {estimatedShare(p.id)}</span>
                 </div>
@@ -309,6 +377,7 @@ function ItemCard({
               Save shares
             </button>
           </div>
+          {shareError && <p id={`${item.id}-share-error`} className="hint error">{shareError}</p>}
           {error && <p className="hint error">{error.message}</p>}
         </div>
       )}

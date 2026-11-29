@@ -39,7 +39,8 @@ export const BILL_QUERY = gql`
       status
       currency
       roundingStrategy
-      receiptUrl
+      updatedAt
+      createdBy
       participants {
         id
         displayName
@@ -132,15 +133,6 @@ export const COMPUTE_SETTLEMENT = gql`
   }
 `;
 
-export const CREATE_RECEIPT_UPLOAD = gql`
-  mutation CreateReceiptUpload($billId: ID!, $contentType: String!) {
-    createReceiptUpload(billId: $billId, contentType: $contentType) {
-      uploadUrl
-      objectKey
-    }
-  }
-`;
-
 export const REMOVE_PARTICIPANT = gql`
   mutation RemoveParticipant($billId: ID!, $participantId: ID!) {
     removeParticipant(billId: $billId, participantId: $participantId) {
@@ -161,8 +153,8 @@ export const UPDATE_ITEM = gql`
 `;
 
 export const DELETE_ITEM = gql`
-  mutation DeleteItem($itemId: ID!) {
-    deleteItem(itemId: $itemId)
+  mutation DeleteItem($itemId: ID!, $expectedBillUpdatedAt: DateTime) {
+    deleteItem(itemId: $itemId, expectedBillUpdatedAt: $expectedBillUpdatedAt)
   }
 `;
 
@@ -173,6 +165,7 @@ export const UPDATE_BILL = gql`
       title
       currency
       roundingStrategy
+      updatedAt
     }
   }
 `;
@@ -197,6 +190,24 @@ export const PUBLISH_BILL = gql`
     publishBill(billId: $billId) {
       id
       status
+    }
+  }
+`;
+
+export const UPDATE_PRESENCE = gql`
+  mutation UpdatePresence($billId: ID!, $participantId: ID!, $isActive: Boolean = true) {
+    updatePresence(billId: $billId, participantId: $participantId, isActive: $isActive)
+  }
+`;
+
+export const PRESENCE_UPDATED = gql`
+  subscription PresenceUpdated($billId: ID!) {
+    presenceUpdated(billId: $billId) {
+      billId
+      participantId
+      displayName
+      isActive
+      lastSeen
     }
   }
 `;

@@ -10,6 +10,9 @@ export const schema = createSchema<Context>({
     DateTime: DateTimeScalar,
     Query: {
       health: (): { ok: boolean; now: Date } => ({ ok: true, now: new Date() }),
+      appCapabilities: (_parent: unknown, _args: unknown, ctx: Context) => ({
+        accountEmailEnabled: ctx.env.EMAIL_DELIVERY !== "disabled",
+      }),
       ...resolvers.Query,
     },
     Mutation: {
@@ -22,6 +25,10 @@ export const schema = createSchema<Context>({
     Settlement: resolvers.Settlement,
     Group: resolvers.Group,
     GroupMember: resolvers.GroupMember,
+    Friend: resolvers.Friend,
+    User: {
+      isDemo: (parent: { demoExpiresAt?: Date | null }) => !!parent.demoExpiresAt,
+    },
   },
 });
 

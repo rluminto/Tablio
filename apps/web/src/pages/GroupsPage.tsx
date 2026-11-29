@@ -7,12 +7,15 @@ import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import ConfirmDialog, { useConfirm } from "../components/ui/ConfirmDialog";
+import CurrencySelect from "../components/ui/CurrencySelect";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import PageHeader from "../components/ui/PageHeader";
 import { useToast } from "../components/ui/Toast";
 import { CREATE_BILL } from "../graphql/bill";
-import { ADD_GROUP_MEMBER, CREATE_GROUP, GROUPS_QUERY, REMOVE_GROUP_MEMBER } from "../graphql/groups";
+import { ADD_GROUP_MEMBER, CREATE_GROUP, CREATE_GROUP_INVITE, GROUPS_QUERY, JOIN_GROUP, REMOVE_GROUP_MEMBER } from "../graphql/groups";
+import { useAuth } from "../lib/auth-context";
+import { DEFAULT_CURRENCY } from "../lib/currency";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Group } from "../types/group";
 
@@ -21,14 +24,21 @@ export default function GroupsPage() {
   const [name, setName] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteGroupId, setInviteGroupId] = useState<string | null>(null);
+  const [groupBillCurrencies, setGroupBillCurrencies] = useState<Record<string, string>>({});
+  const [joinCode, setJoinCode] = useState("");
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [issuedInvite, setIssuedInvite] = useState<{ groupId: string; code: string } | null>(null);
+  const { user } = useAuth();
   const { addToast } = useToast();
   const { ask, dialogProps } = useConfirm();
   const navigate = useNavigate();
 
-  const { data, loading, error, refetch } = useQuery(GROUPS_QUERY, { fetchPolicy: "cache-and-network" });
+  const { data, loading, error, refetch } = useQuery<{ groups: Group[] }>(GROUPS_QUERY, { fetchPolicy: "cache-and-network" });
   const [createGroup, { loading: creating }] = useMutation(CREATE_GROUP, { onCompleted: () => refetch() });
   const [addMember, { loading: inviting }] = useMutation(ADD_GROUP_MEMBER, { onCompleted: () => refetch() });
   const [removeMember] = useMutation(REMOVE_GROUP_MEMBER, { onCompleted: () => refetch() });
+  const [createInvite, { loading: creatingInvite }] = useMutation<{ createGroupInvite: string }>(CREATE_GROUP_INVITE);
+  const [joinGroup, { loading: joining }] = useMutation<{ joinGroup: { id: string; name: string } }>(JOIN_GROUP);
   const [createBill, { loading: creatingBill }] = useMutation<{ createBill: { id: string } }>(CREATE_BILL, {
     onCompleted: (result) => {
       addToast("success", "Bill created for group!");
@@ -37,8 +47,12 @@ export default function GroupsPage() {
     onError: (err) => addToast("error", normalizeError(err)),
   });
 
-  const groups = (data?.groups ?? []) as Group[];
-  const meId = data?.me?.id ?? null;
+  const groups = data?.groups ?? [];
+  const meId = user?.id ?? null;
+  const canManage = (group: Group) => group.members.some((member) =>
+    member.user.id === meId && (member.role === "OWNER" || member.role === "ADMIN"),
+  );
+  const managedGroups = groups.filter(canManage);
 
   const handleCreate = async () => {
     if (!name.trim()) {
@@ -68,6 +82,33 @@ export default function GroupsPage() {
     }
   };
 
+  const handleJoinGroup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setJoinError(null);
+    const code = joinCode.trim();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      setJoinError("Enter the invite code exactly as it was shared.");
+      return;
+    }
+    try {
+      const { data } = await joinGroup({ variables: { code } });
+      await refetch();
+      setJoinCode("");
+      if (data) addToast("success", `Joined ${data.joinGroup.name}!`);
+    } catch (err) {
+      setJoinError(normalizeError(err));
+    }
+  };
+
+  const handleCreateInvite = async (groupId: string) => {
+    try {
+      const { data } = await createInvite({ variables: { groupId } });
+      if (data) setIssuedInvite({ groupId, code: data.createGroupInvite });
+    } catch (err) {
+      addToast("error", normalizeError(err));
+    }
+  };
+
   const handleRemove = async (groupId: string, memberId: string) => {
     ask({
       title: "Remove member?",
@@ -86,11 +127,13 @@ export default function GroupsPage() {
   };
 
   const handleCreateGroupBill = (groupId: string, groupName: string) => {
+    const currency = groupBillCurrencies[groupId] ?? DEFAULT_CURRENCY;
+
     createBill({
       variables: {
         input: {
           title: `${groupName} bill`,
-          currency: "USD",
+          currency,
           groupId,
           roundingStrategy: "CENT",
         },
@@ -111,7 +154,7 @@ export default function GroupsPage() {
         <PageHeader
           eyebrow="Groups"
           title="Organize recurring splits"
-          description="Create groups for trips, roommates, teams, and the people who keep ending up on the same receipts."
+          description="Create groups for trips, roommates, teams, and the people who keep ending up on the same bills."
         />
 
         <div className="detail-grid">
@@ -121,6 +164,7 @@ export default function GroupsPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Weekend trip"
+                maxLength={80}
                 onKeyDown={(e) => e.key === "Enter" && handleCreate()}
                 aria-label="Group name"
               />
@@ -131,11 +175,11 @@ export default function GroupsPage() {
             </div>
           </Card>
 
-          <Card title="Add a member">
+          <Card title="Add a guest">
             <div className="stack">
               <select value={inviteGroupId ?? ""} onChange={(e) => setInviteGroupId(e.target.value || null)} aria-label="Select group">
                 <option value="">Select a group</option>
-                {groups.map((group) => (
+                {managedGroups.map((group) => (
                   <option key={group.id} value={group.id}>
                     {group.name}
                   </option>
@@ -146,10 +190,11 @@ export default function GroupsPage() {
                 value={inviteName}
                 onChange={(e) => setInviteName(e.target.value)}
                 placeholder="Member name (e.g. Alex)"
+                maxLength={80}
                 onKeyDown={(e) => e.key === "Enter" && handleInvite()}
                 aria-label="Member name"
               />
-              <Button type="button" variant="secondary" onClick={handleInvite} disabled={inviting}>
+              <Button type="button" variant="secondary" onClick={handleInvite} disabled={inviting || !managedGroups.length}>
                 {inviting ? "Adding..." : "Add member"}
               </Button>
             </div>
@@ -160,9 +205,36 @@ export default function GroupsPage() {
           title="Your groups"
           badge={<Badge tone="info">{groups.length}</Badge>}
         >
+          {!user?.isDemo && (
+            <form className="group-join-form" onSubmit={handleJoinGroup} noValidate>
+              <div className="field">
+                <label htmlFor="group-invite-code">Group invite code</label>
+                <input
+                  id="group-invite-code"
+                  value={joinCode}
+                  onChange={(event) => { setJoinCode(event.target.value); setJoinError(null); }}
+                  placeholder="Paste a code to join a group"
+                  aria-invalid={!!joinError}
+                  aria-describedby={joinError ? "group-invite-error" : undefined}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={joining}
+                />
+                {joinError && <p id="group-invite-error" className="hint error" role="alert">{joinError}</p>}
+              </div>
+              <Button type="submit" variant="secondary" disabled={joining}>
+                {joining ? "Joining…" : "Join group"}
+              </Button>
+            </form>
+          )}
           {loading && !groups.length && <LoadingSpinner message="Loading groups..." />}
-          {error && <p className="hint error">{error.message}</p>}
-          {!loading && groups.length === 0 && (
+          {error && (
+            <div className="error-box" role="alert">
+              <p>{error.message}</p>
+              <Button variant="secondary" onClick={() => refetch()}>Try again</Button>
+            </div>
+          )}
+          {!error && !loading && groups.length === 0 && (
             <EmptyState
               icon={Users}
               title="No groups yet"
@@ -189,7 +261,7 @@ export default function GroupsPage() {
                     <p className="group-section-label">Bills</p>
                     <div className="group-bill-list">
                       {group.bills.map((bill) => {
-                        const isOpen = bill.status === "OPEN";
+                        const isSettled = bill.status === "FINALIZED";
                         return (
                           <Link
                             key={bill.id}
@@ -203,8 +275,10 @@ export default function GroupsPage() {
                                 {bill.participants.length} {bill.participants.length === 1 ? "person" : "people"} · {bill.currency}
                               </span>
                             </div>
-                            <span className={`chip ${isOpen ? "" : "finalized"} chip-sm`}>
-                              {isOpen ? <><Clock size={10} /> Open</> : <><CheckCircle size={10} /> Done</>}
+                            <span className={`chip ${isSettled ? "finalized" : ""} chip-sm`}>
+                              {isSettled
+                                ? <><CheckCircle size={10} /> Settled</>
+                                : <><Clock size={10} /> {bill.status === "DRAFT" ? "Draft" : "Open"}</>}
                             </span>
                           </Link>
                         );
@@ -247,8 +321,39 @@ export default function GroupsPage() {
                   </div>
                 </div>
 
+                {!user?.isDemo && canManage(group) && (
+                  <div className="group-invite">
+                    <Button type="button" variant="secondary" onClick={() => handleCreateInvite(group.id)} disabled={creatingInvite}>
+                      {issuedInvite?.groupId === group.id ? "Replace invite code" : "Create invite code"}
+                    </Button>
+                    {issuedInvite?.groupId === group.id && (
+                      <label className="field">
+                        <span>Share this code within seven days</span>
+                        <input
+                          readOnly
+                          value={issuedInvite.code}
+                          onFocus={(event) => event.currentTarget.select()}
+                          aria-label={`Invite code for ${group.name}`}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+
                 {/* Create bill for group */}
                 <div className="group-card-footer">
+                  <CurrencySelect
+                    value={groupBillCurrencies[group.id] ?? DEFAULT_CURRENCY}
+                    onChange={(currency) =>
+                      setGroupBillCurrencies((previous) => ({
+                        ...previous,
+                        [group.id]: currency,
+                      }))
+                    }
+                    ariaLabel={`Currency for ${group.name} bill`}
+                    disabled={creatingBill}
+                    compact
+                  />
                   <button
                     type="button"
                     className="ghost small"

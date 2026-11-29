@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: tablio-demo
+    runtime: node
+    plan: free
+    region: oregon
+    healthCheckPath: /ready
+    buildCommand: corepack enable && corepack prepare pnpm@9.12.1 --activate && pnpm install --frozen-lockfile --prod=false && pnpm build && pnpm --filter @tablio/api db:migrate:deploy
+    startCommand: pnpm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: EMAIL_DELIVERY
+        value: disabled
+      - key: VITE_API_URL
+        value: /graphql

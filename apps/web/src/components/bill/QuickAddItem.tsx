@@ -1,24 +1,29 @@
 import { useMutation } from "@apollo/client";
+import { distributeEven } from "@tablio/shared";
 import { DollarSign, Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ADD_ITEM } from "../../graphql/bill";
-import { formatCurrency } from "../../lib/currency";
+import { formatCurrency, parseMoneyCents } from "../../lib/currency";
 import { Bill } from "../../types/bill";
+import { useToast } from "../ui/Toast";
 
 interface QuickAddItemProps {
   billId: string;
+  billUpdatedAt: string;
   participants: Bill["participants"];
   currency?: string;
   onDone: () => void;
 }
 
-export default function QuickAddItem({ billId, participants, currency, onDone }: QuickAddItemProps) {
+export default function QuickAddItem({ billId, billUpdatedAt, participants, currency, onDone }: QuickAddItemProps) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState(1);
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [selectedParticipants, setSelectedParticipants] = useState<Set<string>>(
     new Set(participants.map((p) => p.id))
   );
+  const { addToast } = useToast();
 
   // Auto-include newly added participants
   useEffect(() => {
@@ -35,11 +40,24 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
     });
   }, [participants]);
 
-  const [addItem, { loading }] = useMutation(ADD_ITEM);
+  const [addItem, { loading }] = useMutation(ADD_ITEM, {
+    onError: (err) => {
+      const isConflict = err.graphQLErrors.some((graphQLError) => graphQLError.extensions?.code === "CONFLICT");
+      if (isConflict) {
+        addToast("info", "This bill changed in another session. Refreshing latest version.");
+        onDone();
+        return;
+      }
+      addToast("error", err.message);
+    },
+  });
 
-  const priceCents = Math.round(parseFloat(price || "0") * 100);
+  const priceCents = parseMoneyCents(price);
   const priceInvalid = price !== "" && (isNaN(priceCents) || priceCents <= 0);
-  const isValid = name.trim() && priceCents > 0 && selectedParticipants.size > 0;
+  const nameInvalid = attemptedSubmit && !name.trim();
+  const shareInvalid = attemptedSubmit && selectedParticipants.size === 0;
+  const lineTotal = priceCents * quantity;
+  const isValid = name.trim() && priceCents > 0 && lineTotal <= 2_147_483_647 && selectedParticipants.size > 0;
 
   const toggleParticipant = (id: string) => {
     const next = new Set(selectedParticipants);
@@ -57,6 +75,7 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAttemptedSubmit(true);
     if (!isValid) return;
 
     const shares = Array.from(selectedParticipants).map((participantId) => ({
@@ -72,6 +91,7 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
           unitPriceCents: priceCents,
           quantity,
           shares,
+          expectedBillUpdatedAt: billUpdatedAt,
         },
       },
     });
@@ -81,13 +101,16 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
       setName("");
       setPrice("");
       setQuantity(1);
+      setAttemptedSubmit(false);
       onDone();
     }
   };
 
-  const perPersonCents = selectedParticipants.size > 0
-    ? Math.round((priceCents * quantity) / selectedParticipants.size)
-    : 0;
+  const preview = priceCents > 0 && lineTotal <= 2_147_483_647 && selectedParticipants.size > 0
+    ? Object.values(distributeEven(lineTotal, [...selectedParticipants]))
+    : [];
+  const least = Math.min(...preview);
+  const most = Math.max(...preview);
 
   return (
     <form onSubmit={handleSubmit} className="quick-add-form">
@@ -99,12 +122,18 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => setName(e.target.value.slice(0, 120))}
           placeholder="Item name (e.g., Pizza, Drinks)"
           className="quick-add-name"
           autoComplete="off"
           aria-label="Item name"
+          aria-invalid={nameInvalid || undefined}
+          aria-describedby={nameInvalid ? "quick-add-name-error" : undefined}
+          maxLength={120}
         />
+        {nameInvalid && (
+          <span id="quick-add-name-error" className="hint error quick-add-error">Name is required</span>
+        )}
         
         <div className="quick-add-price">
           <DollarSign size={16} />
@@ -117,10 +146,11 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
             min="0"
             aria-label="Price"
             aria-invalid={priceInvalid || undefined}
+            aria-describedby={priceInvalid ? "quick-add-price-error" : undefined}
           />
         </div>
         {priceInvalid && (
-          <span className="hint error" style={{ fontSize: 12 }}>Enter a valid price</span>
+          <span id="quick-add-price-error" className="hint error quick-add-error">Enter a valid price</span>
         )}
 
         <div className="quantity-stepper" aria-label="Quantity">
@@ -185,16 +215,19 @@ export default function QuickAddItem({ billId, participants, currency, onDone }:
             );
           })}
         </div>
+        {shareInvalid && (
+          <p className="hint error quick-add-error">Choose at least one person for this item.</p>
+        )}
       </div>
 
       {/* Live preview */}
-      {priceCents > 0 && selectedParticipants.size > 0 && (
+      {preview.length > 0 && (
         <div className="quick-add-preview">
           <span className="hint">
             {quantity > 1 ? `${quantity} × ` : ""}{formatCurrency(priceCents, currency)}{quantity > 1 ? ` = ${formatCurrency(priceCents * quantity, currency)}` : ""} ÷ {selectedParticipants.size} = 
           </span>
           <strong className="per-person">
-            {formatCurrency(perPersonCents, currency)}/person
+            {least === most ? formatCurrency(least, currency) : `${formatCurrency(least, currency)}–${formatCurrency(most, currency)}`}/person
           </strong>
         </div>
       )}

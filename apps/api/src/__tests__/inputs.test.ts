@@ -5,10 +5,16 @@ import {
   SignUpInputSchema,
   SignInInputSchema,
   SetAdjustmentsInputSchema,
-  SetPayerInputSchema,
+  SetItemParticipantsInputSchema,
   JoinBillInputSchema,
   UpdateItemInputSchema,
+  ClientErrorInputSchema,
+  RequestPasswordResetInputSchema,
+  ResetPasswordInputSchema,
+  VerifyEmailInputSchema,
   SendFriendRequestInputSchema,
+  QueryPaginationSchema,
+  UpdateBillInputSchema,
 } from "../schema/inputs.js";
 
 describe("Zod input schemas", () => {
@@ -62,7 +68,7 @@ describe("Zod input schemas", () => {
     });
 
     it("defaults quantity to 1", () => {
-      const { quantity, ...noQty } = valid;
+      const { quantity: _quantity, ...noQty } = valid;
       const result = AddItemInputSchema.parse(noQty);
       expect(result.quantity).toBe(1);
     });
@@ -91,6 +97,15 @@ describe("Zod input schemas", () => {
         }).success,
       ).toBe(false);
     });
+
+    it("accepts an optimistic bill timestamp", () => {
+      const result = AddItemInputSchema.parse({
+        ...valid,
+        expectedBillUpdatedAt: "2026-08-25T12:00:00.000Z",
+      });
+
+      expect(result.expectedBillUpdatedAt?.toISOString()).toBe("2026-08-25T12:00:00.000Z");
+    });
   });
 
   // ── SetAdjustmentsInput ──────────────────────────────
@@ -118,6 +133,16 @@ describe("Zod input schemas", () => {
         adjustments: [{ type: "FEE", amountCents: 100, allocation: "EVEN" }],
       });
       expect(result.success).toBe(false);
+    });
+
+    it("accepts an optimistic bill timestamp", () => {
+      const result = SetAdjustmentsInputSchema.parse({
+        billId: "b1",
+        adjustments: [{ type: "TAX", amountCents: 500, allocation: "EVEN" }],
+        expectedBillUpdatedAt: "2026-08-25T12:00:00.000Z",
+      });
+
+      expect(result.expectedBillUpdatedAt?.toISOString()).toBe("2026-08-25T12:00:00.000Z");
     });
   });
 
@@ -150,6 +175,50 @@ describe("Zod input schemas", () => {
     });
   });
 
+  describe("Account recovery schemas", () => {
+    it("normalizes password reset request emails", () => {
+      const result = RequestPasswordResetInputSchema.parse({ email: "  Reset@Example.COM  " });
+      expect(result.email).toBe("Reset@Example.COM");
+    });
+
+    it("requires strong-enough reset payloads", () => {
+      expect(ResetPasswordInputSchema.safeParse({ token: "x".repeat(32), password: "12345678" }).success).toBe(true);
+      expect(ResetPasswordInputSchema.safeParse({ token: "short", password: "12345678" }).success).toBe(false);
+      expect(ResetPasswordInputSchema.safeParse({ token: "x".repeat(32), password: "short" }).success).toBe(false);
+    });
+
+    it("requires a verification token", () => {
+      expect(VerifyEmailInputSchema.safeParse({ token: "x".repeat(32) }).success).toBe(true);
+      expect(VerifyEmailInputSchema.safeParse({ token: "short" }).success).toBe(false);
+    });
+  });
+
+  // -- Client telemetry ----------------------------------
+
+  describe("ClientErrorInputSchema", () => {
+    it("trims and bounds client error payloads", () => {
+      const result = ClientErrorInputSchema.parse({
+        message: `  ${"x".repeat(600)}  `,
+        stack: "s".repeat(9_000),
+        componentStack: "c".repeat(9_000),
+        url: "u".repeat(3_000),
+        userAgent: "a".repeat(700),
+        source: "react-error-boundary",
+      });
+
+      expect(result.message).toHaveLength(500);
+      expect(result.stack).toHaveLength(8_000);
+      expect(result.componentStack).toHaveLength(8_000);
+      expect(result.url).toHaveLength(2_000);
+      expect(result.userAgent).toHaveLength(500);
+      expect(result.source).toBe("react-error-boundary");
+    });
+
+    it("rejects empty client error messages", () => {
+      expect(ClientErrorInputSchema.safeParse({ message: "   " }).success).toBe(false);
+    });
+  });
+
   // ── JoinBillInput ────────────────────────────────────
 
   describe("JoinBillInputSchema", () => {
@@ -164,6 +233,55 @@ describe("Zod input schemas", () => {
     it("rejects non-positive quantity", () => {
       expect(UpdateItemInputSchema.safeParse({ itemId: "i1", quantity: 0 }).success).toBe(false);
     });
+
+    it("accepts an optimistic bill timestamp", () => {
+      const result = UpdateItemInputSchema.parse({
+        itemId: "i1",
+        quantity: 2,
+        expectedBillUpdatedAt: "2026-08-25T12:00:00.000Z",
+      });
+
+      expect(result.expectedBillUpdatedAt?.toISOString()).toBe("2026-08-25T12:00:00.000Z");
+    });
+  });
+
+  // ── SetItemParticipantsInput ─────────────────────────
+
+  describe("SetItemParticipantsInputSchema", () => {
+    it("accepts an optimistic bill timestamp", () => {
+      const result = SetItemParticipantsInputSchema.parse({
+        itemId: "i1",
+        shares: [{ participantId: "p1", shareWeight: 1 }],
+        expectedBillUpdatedAt: "2026-08-25T12:00:00.000Z",
+      });
+
+      expect(result.expectedBillUpdatedAt?.toISOString()).toBe("2026-08-25T12:00:00.000Z");
+    });
+  });
+
+  // ── UpdateBillInput ──────────────────────────────────
+
+  describe("UpdateBillInputSchema", () => {
+    it("accepts an optimistic concurrency timestamp", () => {
+      const result = UpdateBillInputSchema.parse({
+        billId: "b1",
+        title: "Dinner",
+        expectedUpdatedAt: "2026-08-25T12:00:00.000Z",
+      });
+
+      expect(result.expectedUpdatedAt).toBeInstanceOf(Date);
+      expect(result.expectedUpdatedAt?.toISOString()).toBe("2026-08-25T12:00:00.000Z");
+    });
+
+    it("rejects invalid optimistic concurrency timestamps", () => {
+      expect(
+        UpdateBillInputSchema.safeParse({
+          billId: "b1",
+          title: "Dinner",
+          expectedUpdatedAt: "not-a-date",
+        }).success,
+      ).toBe(false);
+    });
   });
 
   // ── SendFriendRequestInput ───────────────────────────
@@ -171,6 +289,27 @@ describe("Zod input schemas", () => {
   describe("SendFriendRequestInputSchema", () => {
     it("rejects invalid email", () => {
       expect(SendFriendRequestInputSchema.safeParse({ email: "nope" }).success).toBe(false);
+    });
+
+    it("trims email addresses", () => {
+      const result = SendFriendRequestInputSchema.parse({ email: "  friend@example.com  " });
+      expect(result.email).toBe("friend@example.com");
+    });
+  });
+
+  // ── Query pagination ─────────────────────────────────
+
+  describe("QueryPaginationSchema", () => {
+    it("defaults to a first page of 24 records", () => {
+      expect(QueryPaginationSchema.parse({})).toEqual({ limit: 24, offset: 0 });
+    });
+
+    it("rejects oversized pages", () => {
+      expect(QueryPaginationSchema.safeParse({ limit: 101, offset: 0 }).success).toBe(false);
+    });
+
+    it("rejects negative offsets", () => {
+      expect(QueryPaginationSchema.safeParse({ limit: 24, offset: -1 }).success).toBe(false);
     });
   });
 });

@@ -1,106 +1,68 @@
+import type { Prisma } from "@prisma/client";
 import { GraphQLError } from "graphql";
-import {
-  applyAdjustments,
-  applyRounding,
-  computeSubtotals,
-  optimizeSettlements,
-  RoundingStrategy as SharedRounding,
-  AdjustmentType as SharedAdjustmentType,
-  AdjustmentAllocation as SharedAdjustmentAllocation,
-} from "@tablio/shared";
-import { Context } from "../context.js";
+import { computeBillTotals, optimizeSettlements } from "@tablio/shared";
+import { billIncludes, nextBillVersion, type BillWithDetails } from "./guards.js";
 
-export async function computeAndPersistSettlements(billId: string, ctx: Context) {
-  const bill = await ctx.prisma.bill.findUnique({
-    where: { id: billId },
-    include: {
-      participants: true,
-      items: { include: { shares: true } },
-      adjustments: true,
-      settlements: true,
-    },
-  });
+const maxSettlementCents = 2_147_483_647;
 
-  if (!bill) {
-    throw new GraphQLError("Bill not found", { extensions: { code: "NOT_FOUND" } });
-  }
-  if (!bill.participants || bill.participants.length === 0) {
-    throw new GraphQLError("Bill has no participants", { extensions: { code: "VALIDATION_ERROR" } });
-  }
-
-  const payerId = bill.payerParticipantId ?? bill.participants[0].id;
-  const participants = bill.participants as Array<{ id: string }>;
-  const participantIds = participants.map((p) => p.id);
-
-  const itemsData = bill.items as Array<{
-    id: string;
-    unitPriceCents: number;
-    quantity: number;
-    shares: Array<{ itemId: string; participantId: string; shareWeight: number }>;
-  }>;
-
-  const adjustmentsData = bill.adjustments as Array<{
-    type: SharedAdjustmentType;
-    amountCents: number;
-    allocation: SharedAdjustmentAllocation;
-  }>;
-
-  const items = itemsData.map((i) => ({
-    id: i.id,
-    unitPriceCents: i.unitPriceCents,
-    quantity: i.quantity,
-  }));
-  const shares = itemsData.flatMap((i) =>
-    i.shares.map((s) => ({
-      itemId: s.itemId,
-      participantId: s.participantId,
-      shareWeight: s.shareWeight,
-    })),
+export function assertBillMoney(subtotalCents: number, adjustments: ReadonlyArray<{ type: string; amountCents: number }>) {
+  const total = adjustments.reduce(
+    (sum, { type, amountCents }) => sum + (type === "DISCOUNT" ? -amountCents : amountCents),
+    subtotalCents,
   );
-
-  const adjustments = adjustmentsData.map((a) => ({
-    type: a.type as SharedAdjustmentType,
-    amountCents: a.amountCents,
-    allocation: a.allocation as SharedAdjustmentAllocation,
-  }));
-
-  const base = computeSubtotals(items, shares);
-  const withAdjustments = applyAdjustments(base, adjustments, participantIds);
-  const rounding = mapRoundingStrategy(bill.roundingStrategy);
-  const rounded = applyRounding(withAdjustments, rounding);
-
-  const total = Object.values(rounded).reduce<number>((acc, v) => acc + v, 0);
-  const balances: Record<string, number> = {};
-  participantIds.forEach((pid: string) => {
-    balances[pid] = -(rounded[pid] ?? 0);
-  });
-  balances[payerId] = (balances[payerId] ?? 0) + total;
-
-  const transfers = optimizeSettlements(balances, { preferReceiverId: payerId });
-
-  await ctx.prisma.$transaction([
-    ctx.prisma.settlement.deleteMany({ where: { billId } }),
-    ctx.prisma.settlement.createMany({
-      data: transfers.map((t) => ({
-        billId,
-        fromParticipantId: t.fromParticipantId,
-        toParticipantId: t.toParticipantId,
-        amountCents: t.amountCents,
-      })),
-    }),
-  ]);
-
-  return ctx.prisma.settlement.findMany({ where: { billId } });
+  if (subtotalCents > maxSettlementCents || total > maxSettlementCents) {
+    throw new GraphQLError("The bill exceeds the supported total", { extensions: { code: "VALIDATION_ERROR" } });
+  }
+  if (total < 0) {
+    throw new GraphQLError("Discounts cannot exceed the bill total", { extensions: { code: "VALIDATION_ERROR" } });
+  }
 }
 
-function mapRoundingStrategy(strategy: "CENT" | "NICKEL" | "DOLLAR"): SharedRounding {
-  switch (strategy) {
-    case "NICKEL":
-      return "nickel";
-    case "DOLLAR":
-      return "dollar";
-    case "CENT":
-    default:
-      return "cent";
-  }
+export function billSubtotal(items: ReadonlyArray<{ unitPriceCents: number; quantity: number }>) {
+  return items.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0);
+}
+
+export async function computeAndPersistSettlements(tx: Prisma.TransactionClient, bill: BillWithDetails) {
+  if (bill.status === "FINALIZED") return bill.settlements;
+
+  const participantIds = bill.participants.map(({ id }) => id);
+  const payerId = bill.payerParticipantId ?? participantIds[0];
+  await tx.settlement.deleteMany({ where: { billId: bill.id } });
+  if (!payerId || bill.items.length === 0) return [];
+
+  const totals = computeBillTotals(
+    bill.items,
+    bill.items.flatMap(({ shares }) => shares),
+    bill.adjustments,
+    participantIds,
+    bill.roundingStrategy,
+  );
+  const total = Object.values(totals).reduce((sum, amount) => sum + amount, 0);
+  const balances = Object.fromEntries(participantIds.map((id) => [id, -(totals[id] ?? 0)]));
+  balances[payerId] += total;
+
+  const transfers = optimizeSettlements(balances, { preferReceiverId: payerId });
+  if (transfers.length === 0) return [];
+  await tx.settlement.createMany({
+    data: transfers.map((transfer) => ({ ...transfer, billId: bill.id })),
+  });
+  return tx.settlement.findMany({
+    where: { billId: bill.id },
+    orderBy: billIncludes.settlements.orderBy,
+  });
+}
+
+/** Update the bill version and refresh settlements while the caller holds the bill row lock. */
+export async function saveBillMoneyEdit(tx: Prisma.TransactionClient, bill: BillWithDetails) {
+  await tx.billParticipant.updateMany({
+    where: { billId: bill.id, confirmedAt: { not: null } },
+    data: { confirmedAt: null },
+  });
+  const changed = await tx.bill.update({
+    where: { id: bill.id },
+    data: { updatedAt: nextBillVersion(bill) },
+    include: billIncludes,
+  });
+  if (changed.status === "OPEN") changed.settlements = await computeAndPersistSettlements(tx, changed);
+  return changed;
 }

@@ -60,6 +60,19 @@ export default function CommandPalette() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+    };
+
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [open]);
+
   const go = useCallback((path: string) => {
     setOpen(false);
     navigate(path);

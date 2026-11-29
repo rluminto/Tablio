@@ -22,7 +22,9 @@ function allocateForParticipants(
         participantId: id,
         weight: Math.max(subtotals[id] ?? 0, 0),
       }));
-      return distributeProportional(amountCents, weights);
+      return weights.some(({ weight }) => weight > 0)
+        ? distributeProportional(amountCents, weights)
+        : distributeEven(amountCents, participantIds);
     }
     case "CUSTOM":
       return distributeProportional(amountCents, participants);

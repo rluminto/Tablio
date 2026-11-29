@@ -1,8 +1,15 @@
+import type { Friend as PrismaFriend, User } from "@prisma/client";
 import { z } from "zod";
 import { GraphQLError } from "graphql";
 import { Context } from "../../context.js";
+import { normalizeEmail } from "../../auth.js";
 import { requireUser } from "../guards.js";
 import { SendFriendRequestInputSchema, RespondFriendRequestInputSchema } from "../inputs.js";
+
+type FriendParent = PrismaFriend & {
+  user?: User;
+  friend?: User;
+};
 
 export const friendResolvers = {
   Query: {
@@ -37,9 +44,15 @@ export const friendResolvers = {
     ) => {
       const user = requireUser(ctx);
       const data = SendFriendRequestInputSchema.parse(input);
+      const email = normalizeEmail(data.email);
+      if (user.isDemo) {
+        throw new GraphQLError("Friend requests are available from registered accounts", {
+          extensions: { code: "FORBIDDEN" },
+        });
+      }
 
-      const friendUser = await ctx.prisma.user.findUnique({ where: { email: data.email } });
-      if (!friendUser) {
+      const friendUser = await ctx.prisma.user.findUnique({ where: { email } });
+      if (!friendUser || !friendUser.passwordHash) {
         throw new GraphQLError("User not found with that email", { extensions: { code: "NOT_FOUND" } });
       }
       if (friendUser.id === user.id) {
@@ -107,7 +120,7 @@ export const friendResolvers = {
     },
     removeFriend: async (_parent: unknown, { friendshipId }: { friendshipId: string }, ctx: Context) => {
       const user = requireUser(ctx);
-      
+
       const friendship = await ctx.prisma.friend.findUnique({ where: { id: friendshipId } });
       if (!friendship) {
         throw new GraphQLError("Friendship not found", { extensions: { code: "NOT_FOUND" } });
@@ -121,9 +134,9 @@ export const friendResolvers = {
     },
   },
   Friend: {
-    user: (parent: any, _args: unknown, ctx: Context) =>
+    user: (parent: FriendParent, _args: unknown, ctx: Context) =>
       parent.user ?? ctx.prisma.user.findUnique({ where: { id: parent.userId } }),
-    friend: (parent: any, _args: unknown, ctx: Context) =>
+    friend: (parent: FriendParent, _args: unknown, ctx: Context) =>
       parent.friend ?? ctx.prisma.user.findUnique({ where: { id: parent.friendUserId } }),
   },
 };

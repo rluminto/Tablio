@@ -7,8 +7,11 @@ import { AuthProvider } from "./lib/auth-context";
 import { useAuth } from "./lib/auth-context";
 import LoadingSpinner from "./components/ui/LoadingSpinner";
 import AuthPage from "./pages/AuthPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import LandingPage from "./pages/LandingPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
+import VerifyEmailPage from "./pages/VerifyEmailPage";
 
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const FriendsPage = lazy(() => import("./pages/FriendsPage"));
@@ -35,6 +38,9 @@ function LazyPage({ children }: { children: ReactNode }) {
 export const routes = [
   { path: "/", element: <RootRedirect /> },
   { path: "/auth", element: <AuthPage /> },
+  { path: "/auth/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/auth/reset-password", element: <ResetPasswordPage /> },
+  { path: "/auth/verify-email", element: <VerifyEmailPage /> },
   {
     path: "/dashboard",
     element: (

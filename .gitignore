@@ -12,13 +12,21 @@ node_modules
 dist
 build
 coverage
+.turbo
+.vite
 
 # Test artifacts
 test-results
 playwright-report
+blob-report
+.codex-screenshots
+current_api_test.txt
 
 # Logs
 *.log
+
+# Local deployment metadata
+.vercel
 
 # OS and editor files
 .DS_Store

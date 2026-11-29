@@ -31,19 +31,34 @@ enum AdjustmentAllocation {
   CUSTOM
 }
 
+enum ReceiptScanStatus {
+  PROCESSING
+  VERIFIED
+  NEEDS_REVIEW
+  FAILED
+}
+
 model User {
   id        String   @id @default(cuid())
   email     String   @unique
   name      String?
   passwordHash String?
   emailVerified Boolean @default(false)
+  emailVerificationTokenHash String? @unique
+  emailVerificationExpiresAt DateTime?
+  passwordResetTokenHash String? @unique
+  passwordResetExpiresAt DateTime?
+  demoExpiresAt DateTime?
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt @default(now())
   groups    Group[]  @relation("UserGroups")
   bills     Bill[]   @relation("UserBills")
   groupMemberships GroupMember[] @relation("GroupMemberUser")
   billParticipants BillParticipant[] @relation("UserBillParticipants")
   friendshipsInitiated Friend[] @relation("FriendUser")
   friendshipsReceived Friend[] @relation("FriendFriend")
+
+  @@index([demoExpiresAt])
 }
 
 enum FriendStatus {
@@ -79,6 +94,8 @@ model Group {
   name      String
   ownerId   String
   owner     User          @relation("UserGroups", fields: [ownerId], references: [id])
+  inviteCodeHash String?  @unique
+  inviteExpiresAt DateTime?
   members   GroupMember[]
   bills     Bill[]
   createdAt DateTime      @default(now())
@@ -105,7 +122,6 @@ model Bill {
   title               String
   currency            String
   status              BillStatus        @default(DRAFT)
-  receiptUrl          String?
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
   createdBy           String?
@@ -118,9 +134,39 @@ model Bill {
   items        Item[]
   adjustments  Adjustment[]
   settlements  Settlement[]
-  receiptItems ReceiptItem[]
+  receiptScans ReceiptScan[]
 
   payerParticipant BillParticipant? @relation("BillPayer", fields: [payerParticipantId], references: [id])
+}
+
+model ReceiptScan {
+  id                    String   @id @default(cuid())
+  billId                String
+  bill                  Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  status                ReceiptScanStatus
+  extraction            Json?
+  subtotalDeltaCents    Int?
+  totalDeltaCents       Int?
+  modelUsed             String
+  modelNeedsReview      Boolean  @default(false)
+  latencyMs             Int?
+  inputTokens           Int?
+  outputTokens          Int?
+  estimatedCostUsd      Float?
+  errorCode             String?
+  appliedAt             DateTime?
+  createdAt             DateTime @default(now())
+
+  @@index([billId, createdAt])
+}
+
+model ReceiptQuota {
+  scope  String
+  day    DateTime @db.Date
+  count  Int
+
+  @@id([scope, day])
+  @@index([day])
 }
 
 model BillParticipant {
@@ -200,24 +246,3 @@ model Settlement {
   @@index([fromParticipantId])
   @@index([toParticipantId])
 }
-
-enum ReceiptItemSource {
-  OCR
-  MANUAL
-}
-
-model ReceiptItem {
-  id             String            @id @default(cuid())
-  billId         String
-  name           String
-  unitPriceCents Int
-  quantity       Int               @default(1)
-  source         ReceiptItemSource @default(OCR)
-  applied        Boolean           @default(false)
-  createdAt      DateTime          @default(now())
-
-  bill           Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
-
-  @@index([billId])
-}
-

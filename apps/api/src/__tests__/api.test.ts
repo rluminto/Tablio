@@ -5,8 +5,20 @@ import { createContext, Context } from "../context.js";
 import { PrismaClient } from "@prisma/client";
 import { hashPassword, signToken } from "../auth.js";
 import { env } from "../env.js";
+import { describeWithDatabase } from "./db-test.js";
 
 const prisma = new PrismaClient();
+
+type GraphQLErrorResult = {
+  extensions?: {
+    code?: string;
+  };
+};
+
+type GraphQLResult<TData> = {
+  data?: TData;
+  errors?: GraphQLErrorResult[];
+};
 
 function createTestYoga() {
   return createYoga<Context>({
@@ -19,7 +31,7 @@ function createTestYoga() {
   });
 }
 
-async function executeGraphQL(
+async function executeGraphQL<TData = Record<string, unknown>>(
   yoga: ReturnType<typeof createTestYoga>,
   query: string,
   variables?: Record<string, unknown>,
@@ -37,10 +49,18 @@ async function executeGraphQL(
   });
 
   const json = await response.json();
-  return json as { data?: any; errors?: any[] };
+  return json as GraphQLResult<TData>;
 }
 
-describe("GraphQL API", () => {
+function expectGraphQLData<TData>(result: GraphQLResult<TData>): TData {
+  expect(result.errors).toBeUndefined();
+  if (!result.data) {
+    throw new Error("Expected GraphQL response data");
+  }
+  return result.data;
+}
+
+describeWithDatabase("GraphQL API", () => {
   let yoga: ReturnType<typeof createTestYoga>;
   let testBillId: string;
   let testParticipantId: string;
@@ -85,7 +105,7 @@ describe("GraphQL API", () => {
 
   describe("Health Query", () => {
     it("returns health status", async () => {
-      const result = await executeGraphQL(yoga, `{ health { ok now } }`);
+      const result = await executeGraphQL<{ health: { ok: boolean; now: string } }>(yoga, `{ health { ok now } }`);
       expect(result.errors).toBeUndefined();
       expect(result.data?.health.ok).toBe(true);
       expect(result.data?.health.now).toBeDefined();
@@ -94,7 +114,14 @@ describe("GraphQL API", () => {
 
   describe("Bill CRUD", () => {
     it("creates a bill", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        createBill: {
+          id: string;
+          title: string;
+          status: string;
+          participants: Array<{ id: string; displayName: string }>;
+        };
+      }>(yoga, `
         mutation CreateBill($input: CreateBillInput!) {
           createBill(input: $input) {
             id
@@ -113,18 +140,24 @@ describe("GraphQL API", () => {
         },
       }, authToken);
 
-      expect(result.errors).toBeUndefined();
-      expect(result.data?.createBill.title).toBe("Test Dinner");
-      expect(result.data?.createBill.status).toBe("DRAFT");
-      expect(result.data?.createBill.participants.length).toBe(1);
-      expect(result.data?.createBill.participants[0].displayName).toBe("Test Host");
+      const data = expectGraphQLData(result);
+      expect(data.createBill.title).toBe("Test Dinner");
+      expect(data.createBill.status).toBe("DRAFT");
+      expect(data.createBill.participants.length).toBe(1);
+      expect(data.createBill.participants[0].displayName).toBe("Test Host");
 
-      testBillId = result.data.createBill.id;
-      testParticipantId = result.data.createBill.participants[0].id;
+      testBillId = data.createBill.id;
+      testParticipantId = data.createBill.participants[0].id;
     });
 
     it("queries a bill by ID", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        bill: {
+          id: string;
+          title: string;
+          participants: Array<{ id: string; displayName: string }>;
+        };
+      }>(yoga, `
         query Bill($id: ID!) {
           bill(id: $id) {
             id
@@ -140,7 +173,7 @@ describe("GraphQL API", () => {
     });
 
     it("joins a bill", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{ joinBill: { id: string; displayName: string; billId: string } }>(yoga, `
         mutation JoinBill($input: JoinBillInput!) {
           joinBill(input: $input) {
             id
@@ -162,7 +195,15 @@ describe("GraphQL API", () => {
 
   describe("Items", () => {
     it("adds an item", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        addItem: {
+          id: string;
+          name: string;
+          unitPriceCents: number;
+          quantity: number;
+          shares: Array<{ participantId: string; shareWeight: number }>;
+        };
+      }>(yoga, `
         mutation AddItem($input: AddItemInput!) {
           addItem(input: $input) {
             id
@@ -182,14 +223,14 @@ describe("GraphQL API", () => {
         },
       }, authToken);
 
-      expect(result.errors).toBeUndefined();
-      expect(result.data?.addItem.name).toBe("Pizza");
-      expect(result.data?.addItem.unitPriceCents).toBe(2000);
-      testItemId = result.data.addItem.id;
+      const data = expectGraphQLData(result);
+      expect(data.addItem.name).toBe("Pizza");
+      expect(data.addItem.unitPriceCents).toBe(2000);
+      testItemId = data.addItem.id;
     });
 
     it("updates an item", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{ updateItem: { id: string; name: string; unitPriceCents: number } }>(yoga, `
         mutation UpdateItem($input: UpdateItemInput!) {
           updateItem(input: $input) {
             id
@@ -211,7 +252,12 @@ describe("GraphQL API", () => {
     });
 
     it("sets item participants", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        setItemParticipants: {
+          id: string;
+          shares: Array<{ participantId: string; shareWeight: number }>;
+        };
+      }>(yoga, `
         mutation SetItemParticipants($input: SetItemParticipantsInput!) {
           setItemParticipants(input: $input) {
             id
@@ -232,7 +278,14 @@ describe("GraphQL API", () => {
 
   describe("Adjustments", () => {
     it("sets adjustments", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        setAdjustments: Array<{
+          id: string;
+          type: string;
+          amountCents: number;
+          allocation: string;
+        }>;
+      }>(yoga, `
         mutation SetAdjustments($input: SetAdjustmentsInput!) {
           setAdjustments(input: $input) {
             id
@@ -258,7 +311,7 @@ describe("GraphQL API", () => {
 
   describe("Settlement", () => {
     it("sets payer", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{ setPayer: { id: string; payerParticipantId: string } }>(yoga, `
         mutation SetPayer($billId: ID!, $participantId: ID!) {
           setPayer(billId: $billId, participantId: $participantId) {
             id
@@ -275,7 +328,14 @@ describe("GraphQL API", () => {
     });
 
     it("computes settlement", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{
+        computeSettlement: Array<{
+          id: string;
+          fromParticipantId: string;
+          toParticipantId: string;
+          amountCents: number;
+        }>;
+      }>(yoga, `
         mutation ComputeSettlement($billId: ID!) {
           computeSettlement(billId: $billId) {
             id
@@ -295,7 +355,7 @@ describe("GraphQL API", () => {
   describe("Bill Status", () => {
     it("starts as a draft and can be published", async () => {
       // publish the draft
-      const pub = await executeGraphQL(yoga, `
+      const pub = await executeGraphQL<{ publishBill: { id: string; status: string } }>(yoga, `
         mutation PublishBill($billId: ID!) {
           publishBill(billId: $billId) { id status }
         }
@@ -305,7 +365,7 @@ describe("GraphQL API", () => {
     });
 
     it("finalizes a bill", async () => {
-      const result = await executeGraphQL(yoga, `
+      const result = await executeGraphQL<{ finalizeBill: { id: string; status: string } }>(yoga, `
         mutation FinalizeBill($billId: ID!) {
           finalizeBill(billId: $billId) {
             id

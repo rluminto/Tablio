@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@apollo/client";
 import {
   ArrowRight,
-  Camera,
   DollarSign,
   Receipt,
   Users,
@@ -10,16 +9,18 @@ import {
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Layout from "../components/layout/Layout";
+import CurrencySelect from "../components/ui/CurrencySelect";
 import { useToast } from "../components/ui/Toast";
 import { CREATE_BILL, HEALTH_QUERY } from "../graphql/bill";
 import { useAuth } from "../lib/auth-context";
+import { DEFAULT_CURRENCY } from "../lib/currency";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Bill } from "../types/bill";
 
 export default function LandingPage() {
   useDocumentTitle("Tablio");
   const [title, setTitle] = useState("");
-  const currency = "USD";
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const navigate = useNavigate();
   const { addToast } = useToast();
   const { isAuthenticated } = useAuth();
@@ -82,12 +83,21 @@ export default function LandingPage() {
               />
             </div>
             <button
+              type="button"
               className="quick-create-btn"
               onClick={handleCreate}
               disabled={createLoading}
             >
               {createLoading ? "Creating..." : (<>Get started <ArrowRight size={18} /></>)}
             </button>
+            <div className="quick-create-options">
+              <CurrencySelect
+                value={currency}
+                onChange={setCurrency}
+                compact
+                ariaLabel="Bill currency"
+              />
+            </div>
           </div>
 
           <p className="hero-hint">
@@ -99,9 +109,9 @@ export default function LandingPage() {
         <section className="features-section">
           <div className="features-grid">
             <div className="feature-card">
-              <div className="feature-icon"><Camera size={22} /></div>
-              <h3>Receipt scanning</h3>
-              <p>Snap a photo — items are extracted automatically.</p>
+              <div className="feature-icon"><Receipt size={22} /></div>
+              <h3>Fast bill setup</h3>
+              <p>Name the bill, add people, and enter items in a clean guided flow.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon"><Zap size={22} /></div>
@@ -115,8 +125,8 @@ export default function LandingPage() {
             </div>
             <div className="feature-card">
               <div className="feature-icon"><DollarSign size={22} /></div>
-              <h3>Any currency</h3>
-              <p>USD, EUR, JPY — works with whatever you need.</p>
+              <h3>Multi-currency</h3>
+              <p>Choose USD, EUR, GBP, CAD, AUD, or JPY before you start.</p>
             </div>
           </div>
         </section>

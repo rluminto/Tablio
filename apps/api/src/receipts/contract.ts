@@ -2,6 +2,7 @@ import { z } from "zod";
 import { maxReceiptCents, maxReceiptLines, receiptMimeTypes } from "@tablio/shared";
 
 export type ReceiptMimeType = typeof receiptMimeTypes[number];
+export const demoReceiptModel = "demo-fixture";
 
 const cents = z.number().int().nonnegative().max(maxReceiptCents).nullable();
 const line = z.strictObject({

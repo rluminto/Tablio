@@ -771,6 +771,93 @@ select:disabled {
   margin-bottom: 18px;
 }
 
+.demo-receipts {
+  display: grid;
+  gap: 0.9rem;
+  margin-bottom: 1.35rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.demo-receipts h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.demo-receipts p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.demo-receipt-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-receipt-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.75rem;
+  padding: 0.65rem 0.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.demo-receipt-link:hover {
+  background: var(--surface-raised);
+}
+
+.demo-receipt-link > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.demo-receipt-label {
+  display: grid;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.demo-receipt-label span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.demo-receipt-label svg {
+  flex: none;
+}
+
+.demo-receipt-balanced {
+  color: var(--success);
+}
+
+.demo-receipt-warning {
+  color: var(--warning);
+}
+
+.demo-receipt-skeleton {
+  height: 3.75rem;
+}
+
+.demo-receipt-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .dashboard-hero-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1196,6 +1283,17 @@ select:disabled {
   overflow-wrap: anywhere;
 }
 
+.item-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.item-card-price,
+.item-card-title > .hint {
+  white-space: nowrap;
+}
+
 .item-card-price {
   color: var(--accent);
   font-size: 1rem;
@@ -1489,6 +1587,7 @@ select:disabled {
   color: var(--accent);
   font-size: 1.08rem;
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-breakdown-grid {
@@ -1885,7 +1984,6 @@ select:focus {
     justify-self: stretch;
   }
 
-  .topbar-command span,
   .topbar-command kbd {
     display: none;
   }
@@ -1963,6 +2061,10 @@ select:focus {
     flex-direction: column;
   }
 
+  .demo-receipt-list {
+    grid-template-columns: 1fr;
+  }
+
   .filter-pills {
     overflow-x: auto;
     padding-bottom: 2px;
@@ -2018,17 +2120,16 @@ select:focus {
   }
 
   .settlement-flow-row {
-    grid-template-columns: 1fr;
-    justify-items: stretch;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 0.75rem;
   }
 
   .settlement-flow-arrow {
-    justify-self: start;
-    transform: rotate(90deg);
+    display: none;
   }
 
   .settlement-flow-amount {
-    justify-self: start;
+    grid-area: 1 / 2 / span 2;
   }
 
   .summary-breakdown-header {
@@ -2050,8 +2151,11 @@ select:focus {
   }
 
   .item-card-header {
-    align-items: flex-start;
-    flex-wrap: wrap;
+    display: grid;
+  }
+
+  .item-card-controls .item-card-price {
+    margin-inline-end: auto;
   }
 
   .share-row {

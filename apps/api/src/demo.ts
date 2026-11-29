@@ -1,6 +1,79 @@
 import type { Prisma, User } from "@prisma/client";
+import { readFile } from "node:fs/promises";
+import { reconcileReceipt } from "@tablio/shared";
+import { ReceiptDraftSchema, demoReceiptModel } from "./receipts/contract.js";
 import { billIncludes } from "./schema/guards.js";
 import { computeAndPersistSettlements } from "./schema/settlements.js";
+
+const receiptExamples = [
+  { kind: "BALANCED", fixture: "coffee", title: "Coffee run" },
+  { kind: "NEEDS_REVIEW", fixture: "one-cent-off", title: "Deli lunch" },
+] as const;
+
+function demoReceiptId(ownerId: string, fixture: string) {
+  return `${ownerId}-receipt-${fixture}`;
+}
+
+export async function listDemoReceiptExamples(prisma: Prisma.TransactionClient, ownerId: string) {
+  const scans = await prisma.receiptScan.findMany({
+    where: {
+      id: { in: receiptExamples.map(({ fixture }) => demoReceiptId(ownerId, fixture)) },
+      bill: { createdBy: ownerId },
+    },
+    select: { id: true, appliedAt: true, bill: { select: { id: true, title: true, status: true } } },
+  });
+  return receiptExamples.flatMap(({ kind, fixture }) => {
+    const scan = scans.find(({ id }) => id === demoReceiptId(ownerId, fixture));
+    return scan ? [{ ...scan.bill, kind, applied: Boolean(scan.appliedAt) }] : [];
+  });
+}
+
+async function seedDemoReceipts(tx: Prisma.TransactionClient, owner: User) {
+  const existing = await listDemoReceiptExamples(tx, owner.id);
+  const missing = receiptExamples.filter(({ kind }) => !existing.some((example) => example.kind === kind));
+  if (!missing.length) return;
+
+  const groupId = `${owner.id}-supper`;
+  const members = await tx.groupMember.findMany({
+    where: { groupId },
+    orderBy: { id: "asc" },
+    include: { user: { select: { name: true } } },
+  });
+  const manifest: { id: string; groundTruth: unknown }[] = JSON.parse(
+    await readFile(new URL("../receipt-fixtures/manifest.json", import.meta.url), "utf8"),
+  );
+  for (const { fixture, title, kind } of missing) {
+    const draft = ReceiptDraftSchema.parse(manifest.find(({ id }) => id === fixture)?.groundTruth);
+    const check = reconcileReceipt(draft, "USD");
+    if (check.exact !== (kind === "BALANCED")) throw new Error(`Unexpected demo receipt status for ${fixture}`);
+
+    const id = demoReceiptId(owner.id, fixture);
+    const bill = await tx.bill.create({
+      data: {
+        groupId,
+        title,
+        currency: "USD",
+        createdBy: owner.id,
+        participants: {
+          create: members.map(({ userId, displayName, user }) => ({
+            id: `${id}-${userId}`, userId, displayName: displayName ?? user.name ?? "Guest",
+          })),
+        },
+        receiptScans: {
+          create: {
+            id,
+            extraction: draft,
+            modelUsed: demoReceiptModel,
+            status: check.exact ? "VERIFIED" : "NEEDS_REVIEW",
+            subtotalDeltaCents: check.subtotalDeltaCents,
+            totalDeltaCents: check.totalDeltaCents,
+          },
+        },
+      },
+    });
+    await tx.bill.update({ where: { id: bill.id }, data: { payerParticipantId: `${id}-${owner.id}` } });
+  }
+}
 
 const examples = [
   {
@@ -107,6 +180,7 @@ export async function seedDemoWorkspace(tx: Prisma.TransactionClient, owner: Use
       await tx.bill.update({ where: { id: bill.id }, data: { status: "FINALIZED" } });
     }
   }
+  await seedDemoReceipts(tx, owner);
 }
 
 export async function deleteExpiredDemos(tx: Prisma.TransactionClient, now: Date) {

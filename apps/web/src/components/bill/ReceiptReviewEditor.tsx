@@ -1,5 +1,5 @@
-import { Plus, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { CircleAlert, CircleCheck, Plus, Trash2 } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
 import { maxReceiptCents, maxReceiptLines, reconcileReceipt, type ReceiptDraft } from "@tablio/shared";
 import { formatCurrency, parseMoneyCents } from "../../lib/currency";
 import Button from "../ui/Button";
@@ -30,6 +30,7 @@ interface Props {
 }
 
 export default function ReceiptReviewEditor({ initial, billCurrency, modelNeedsReview, applying, onApply }: Props) {
+  const issuesId = useId();
   const [currency, setCurrency] = useState(initial.currency ?? "");
   const [fields, setFields] = useState(() => Object.fromEntries(totals.map(([key]) => [key, amountText(initial[key])])));
   const [rows, setRows] = useState(() => initial.items.map((item, id) => ({
@@ -51,14 +52,17 @@ export default function ReceiptReviewEditor({ initial, billCurrency, modelNeedsR
   const check = reconcileReceipt(receipt, billCurrency);
   const hasPaidItems = receipt.items.some(({ lineTotalCents }) => (lineTotalCents ?? 0) > 0);
   const money = (cents: number) => formatCurrency(Math.abs(cents), billCurrency);
+  const totalDelta = check.totalDeltaCents ?? 0;
+  const totalMismatch = totalDelta !== 0;
+  const calculatedTotal = totalMismatch && receipt.totalCents !== null ? receipt.totalCents + totalDelta : null;
   const issues = [
     !check.currencyMatches && `Enter the receipt currency. It must match the bill’s ${billCurrency}.`,
     check.hasMissingItems && "Fill in each item’s name, quantity, and line amount.",
     (check.subtotalDeltaCents === null || check.totalDeltaCents === null) && "Fill in all amounts. Enter 0 for charges absent from the receipt.",
     check.subtotalDeltaCents !== null && check.subtotalDeltaCents !== 0 &&
       `Items minus discounts differ from the subtotal by ${money(check.subtotalDeltaCents)}.`,
-    check.totalDeltaCents !== null && check.totalDeltaCents !== 0 &&
-      `Subtotal plus tax and tip differs from the grand total by ${money(check.totalDeltaCents)}.`,
+    totalMismatch &&
+      `Subtotal plus tax and tip differs from the grand total by ${money(totalDelta)}.`,
     !hasPaidItems && !check.hasMissingItems && "Enter at least one paid item.",
   ].filter((issue): issue is string => typeof issue === "string");
 
@@ -77,6 +81,22 @@ export default function ReceiptReviewEditor({ initial, billCurrency, modelNeedsR
       {modelNeedsReview && <p className="hint">The scan flagged unclear text. Check the items and amounts against the receipt.</p>}
       <fieldset className="receipt-fields" disabled={applying}>
         <legend className="sr-only">Receipt details</legend>
+        <div className={`receipt-check${issues.length ? " has-issues" : ""}`}>
+          <div className="receipt-check-result" id={issuesId} aria-live="polite" aria-atomic="true">
+            {issues.length > 0 ? <>
+              <p><CircleAlert size={17} aria-hidden="true" /> Check the receipt</p>
+              <ul className="receipt-issues">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+              {calculatedTotal !== null && <div>Calculated total <strong>{money(calculatedTotal)}</strong></div>}
+            </> : <p><CircleCheck size={17} aria-hidden="true" /> Receipt totals balance.</p>}
+          </div>
+          <label className="field">
+            Grand total
+            <input inputMode="decimal" value={fields.totalCents} aria-describedby={issuesId}
+              onChange={(event) => setFields({ ...fields, totalCents: event.target.value })}
+              aria-invalid={receipt.totalCents === null || totalMismatch}
+            />
+          </label>
+        </div>
         <div className="receipt-rows">
           {rows.map(({ id, name, quantity, amount }, index) => (
             <div className="receipt-line" key={id}>
@@ -115,22 +135,16 @@ export default function ReceiptReviewEditor({ initial, billCurrency, modelNeedsR
               onChange={(event) => setCurrency(event.target.value.toUpperCase())}
             />
           </label>
-          {totals.map(([key, label]) => (
+          {totals.filter(([key]) => key !== "totalCents").map(([key, label]) => (
             <label className="field" key={key}>
               {label}
               <input inputMode="decimal" value={fields[key]} onChange={(event) => setFields({ ...fields, [key]: event.target.value })}
-                aria-invalid={receipt[key] === null
-                  || (key === "subtotalCents" && Boolean(check.subtotalDeltaCents))
-                  || (key === "totalCents" && Boolean(check.totalDeltaCents))}
+                aria-invalid={receipt[key] === null || (key === "subtotalCents" && Boolean(check.subtotalDeltaCents))}
               />
             </label>
           ))}
         </div>
       </fieldset>
-      <div aria-live="polite">
-        {issues.length > 0 ? <ul className="receipt-issues">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
-          : <p className="hint success">Receipt totals balance.</p>}
-      </div>
       <div className="receipt-actions">
         <Button variant="primary" type="submit" disabled={!check.exact || !hasPaidItems || applying}>
           {applying ? "Adding items…" : "Add receipt to bill"}

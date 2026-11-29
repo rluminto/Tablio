@@ -319,6 +319,7 @@ export const typeDefs = /* GraphQL */ `
     status: ReceiptScanStatus!
     draft: ReceiptDraft
     modelUsed: String!
+    isDemoExample: Boolean!
     modelNeedsReview: Boolean!
     latencyMs: Int
     estimatedCostUsd: Float
@@ -331,6 +332,19 @@ export const typeDefs = /* GraphQL */ `
   type ReceiptReview {
     mode: ReceiptScanMode!
     latest: ReceiptScan
+  }
+
+  enum DemoReceiptKind {
+    BALANCED
+    NEEDS_REVIEW
+  }
+
+  type DemoReceiptExample {
+    id: ID!
+    title: String!
+    status: BillStatus!
+    kind: DemoReceiptKind!
+    applied: Boolean!
   }
 
   input ReceiptLineInput {
@@ -350,6 +364,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Query {
+    demoReceiptExamples: [DemoReceiptExample!]!
     receiptReview(billId: ID!): ReceiptReview!
     health: Health!
     appCapabilities: AppCapabilities!

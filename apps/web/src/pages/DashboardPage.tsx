@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle,
   Clock,
+  CircleAlert,
   Edit3,
   Plus,
   Receipt,
@@ -25,7 +26,8 @@ import PageHeader from "../components/ui/PageHeader";
 import Skeleton from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { CREATE_BILL } from "../graphql/bill";
-import { BILLS_QUERY } from "../graphql/dashboard";
+import { BILLS_QUERY, DEMO_RECEIPT_EXAMPLES } from "../graphql/dashboard";
+import { useAuth } from "../lib/auth-context";
 import { DEFAULT_CURRENCY, formatCurrency } from "../lib/currency";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Bill } from "../types/bill";
@@ -67,6 +69,14 @@ interface GroupSummary {
   members: { id: string; displayName: string; userId: string; user: { id: string; name: string | null } }[];
 }
 
+interface DemoReceiptExample {
+  id: string;
+  title: string;
+  status: BillSummary["status"];
+  kind: "BALANCED" | "NEEDS_REVIEW";
+  applied: boolean;
+}
+
 export default function DashboardPage() {
   useDocumentTitle("Dashboard");
   const [filter, setFilter] = useState<"all" | "draft" | "open" | "finalized">("all");
@@ -84,6 +94,11 @@ export default function DashboardPage() {
   const { dialogProps } = useConfirm();
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
+  const { data: demo, loading: loadingDemo, error: demoError, refetch: refetchDemo } = useQuery<{
+    demoReceiptExamples: DemoReceiptExample[];
+  }>(DEMO_RECEIPT_EXAMPLES, { skip: !user?.isDemo, fetchPolicy: "cache-and-network" });
+  const demoReceipts = demo?.demoReceiptExamples ?? [];
 
   const { data, loading, error, fetchMore, refetch } = useQuery(BILLS_QUERY, {
     variables: { limit: BILLS_PAGE_SIZE, offset: 0 },
@@ -362,10 +377,11 @@ export default function DashboardPage() {
     <Layout>
       <div className="dashboard">
         <PageHeader
-          eyebrow="Workspace"
           title="Your bills"
           description={
-            me
+            user?.isDemo
+              ? "Explore sample receipts and settlements in your private demo."
+              : me
               ? `Welcome back, ${me.name || me.email?.split("@")[0] || "there"}. Track drafts, settle active bills, and keep group expenses moving.`
               : "Track drafts, settle active bills, and keep group expenses moving."
           }
@@ -377,7 +393,43 @@ export default function DashboardPage() {
           }
         />
 
-        <div className="dashboard-hero-panel">
+        {user?.isDemo && (demoReceipts.length > 0 || loadingDemo || demoError) ? (
+          <section className="demo-receipts" aria-labelledby="demo-receipts-title" aria-busy={loadingDemo}>
+            <header>
+              <h2 id="demo-receipts-title">Try a receipt</h2>
+              <p>Review a preloaded example, add its items, and see who pays whom.</p>
+            </header>
+            {demoReceipts.length > 0 ? (
+              <ul className="demo-receipt-list">
+                {demoReceipts.map(({ id, title, status, kind, applied }) => {
+                  const settled = status === "FINALIZED";
+                  const showSummary = settled || (applied && status === "OPEN");
+                  const needsReview = kind === "NEEDS_REVIEW" && !applied && !settled;
+                  const StateIcon = needsReview ? CircleAlert : CheckCircle;
+                  return (
+                    <li key={id}>
+                      <Link to={`/bill/${id}${showSummary ? "/summary" : "#receipt"}`} className="demo-receipt-link">
+                        <div className="demo-receipt-label">
+                          <strong>{title}</strong>
+                          <span className={needsReview ? "demo-receipt-warning" : "demo-receipt-balanced"}>
+                            <StateIcon aria-hidden="true" size={15} />
+                            {settled ? "Settled" : applied ? "Receipt added" : needsReview ? "One-cent difference" : "Totals balance"}
+                          </span>
+                        </div>
+                        <ArrowRight aria-hidden="true" size={18} />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : demoError ? (
+              <div className="demo-receipt-retry">
+                <p role="status">Receipt examples couldn’t load.</p>
+                <Button size="sm" onClick={() => { void refetchDemo().catch(() => undefined); }}>Retry</Button>
+              </div>
+            ) : <Skeleton className="demo-receipt-skeleton" />}
+          </section>
+        ) : <div className="dashboard-hero-panel">
           <div className="dashboard-hero-copy">
             <span className="panel-kicker">Quick start</span>
             <h2>Turn a shared expense into a clean settlement.</h2>
@@ -405,15 +457,15 @@ export default function DashboardPage() {
               Start a split
             </Button>
           </div>
-        </div>
+        </div>}
 
-        <div className="dashboard-metrics">
+        {!user?.isDemo && <div className="dashboard-metrics">
           <MetricCard label="Total bills" value={stats.total} icon={Receipt} tone="info" />
           <MetricCard label="Drafts" value={stats.draft} icon={Edit3} tone="warning" />
           <MetricCard label="Active" value={stats.open} icon={Clock} tone="accent" />
           <MetricCard label="Settled" value={stats.finalized} icon={CheckCircle} tone="success" />
           <MetricCard label="People" value={stats.totalParticipants} icon={Users} />
-        </div>
+        </div>}
 
         {/* Filter bar */}
         <div className="dashboard-filters">

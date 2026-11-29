@@ -177,3 +177,74 @@ test('one-click demos start with private, editable examples', async ({ browser }
   await first.close();
   await second.close();
 });
+
+for (const mobile of [false, true]) {
+  test(`preloaded receipts reach settlement on ${mobile ? 'mobile' : 'desktop'}`, async ({ browser }) => {
+    const context = await browser.newContext(mobile ? {
+      viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    } : { viewport: { width: 1366, height: 900 } });
+    const page = await context.newPage();
+    const scans: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/receipts/scan') scans.push(request.method());
+    });
+    try {
+      await page.goto('/auth');
+      await page.getByRole('button', { name: 'Try demo account' }).click();
+      const examples = page.getByRole('region', { name: 'Try a receipt' });
+      const deli = examples.getByRole('link', { name: 'Deli lunch One-cent difference' });
+      await expect(deli).toBeVisible();
+      if (mobile) await deli.tap();
+      else {
+        await deli.focus();
+        await page.keyboard.press('Enter');
+      }
+
+      const receipt = page.getByRole('region', { name: 'Preloaded receipt' });
+      await expect(receipt).toBeFocused();
+      const mismatch = receipt.getByText(/differs from the grand total by \$0\.01/);
+      await expect(mismatch).toBeInViewport();
+      const warningBounds = await mismatch.boundingBox();
+      const navigationBounds = await page.locator('.app-topbar').boundingBox();
+      expect(warningBounds!.y).toBeGreaterThanOrEqual(navigationBounds!.y + navigationBounds!.height);
+      await expect(receipt.getByText('Calculated total $23.20')).toBeVisible();
+      const add = receipt.getByRole('button', { name: 'Add receipt to bill' });
+      await expect(add).toBeDisabled();
+      const total = receipt.getByRole('textbox', { name: 'Grand total' });
+      if (!mobile) {
+        await page.keyboard.press('Tab');
+        await expect(total).toBeFocused();
+      }
+      await total.fill('23.20');
+      await expect(receipt.getByText('Receipt totals balance.')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await add.click();
+      const added = receipt.getByText('Receipt added to the bill.');
+      await expect(added).toBeFocused();
+      const summary = receipt.getByRole('button', { name: 'See who pays whom' });
+      if (mobile) await summary.tap();
+      else {
+        await page.keyboard.press('Tab');
+        await expect(summary).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+      await expect(page.getByText('Who pays whom')).toBeVisible();
+      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$23.20');
+      await expect(page.locator('.settlement-flow-amount')).toHaveCount(2);
+      await page.reload();
+      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$23.20');
+
+      await page.goto('/dashboard');
+      await expect(examples.getByRole('link', { name: 'Deli lunch Receipt added' })).toHaveAttribute('href', /\/summary$/);
+      await examples.getByRole('link', { name: 'Coffee run Totals balance' }).click();
+      await expect(receipt.getByText('Receipt totals balance.')).toBeVisible();
+      await expect(total).toHaveValue('18.47');
+      await add.click();
+      await summary.click();
+      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$18.47');
+      expect(scans).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}

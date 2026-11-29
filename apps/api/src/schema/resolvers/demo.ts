@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import { GraphQLError } from "graphql";
 import { signToken } from "../../auth.js";
 import type { Context } from "../../context.js";
-import { deleteExpiredDemos, seedDemoWorkspace } from "../../demo.js";
+import { deleteExpiredDemos, listDemoReceiptExamples, seedDemoWorkspace } from "../../demo.js";
 
 let windowEndsAt = 0;
 let startsThisMinute = 0;
 
 export const demoResolvers = {
+  Query: {
+    demoReceiptExamples: (_parent: unknown, _args: unknown, ctx: Context) =>
+      ctx.user?.isDemo ? listDemoReceiptExamples(ctx.prisma, ctx.user.id) : [],
+  },
   Mutation: {
     startDemo: async (_parent: unknown, _args: unknown, ctx: Context) => {
       const now = new Date();

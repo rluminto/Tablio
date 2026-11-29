@@ -54,3 +54,9 @@ export const FINALIZE_BILL = gql`
     }
   }
 `;
+
+export const DEMO_RECEIPT_EXAMPLES = gql`
+  query DemoReceiptExamples {
+    demoReceiptExamples { id title status kind applied }
+  }
+`;

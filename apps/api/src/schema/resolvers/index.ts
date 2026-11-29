@@ -11,6 +11,7 @@ export const resolvers = {
   Query: {
     ...authResolvers.Query,
     ...billResolvers.Query,
+    ...demoResolvers.Query,
     ...groupResolvers.Query,
     ...friendResolvers.Query,
     ...receiptResolvers.Query,

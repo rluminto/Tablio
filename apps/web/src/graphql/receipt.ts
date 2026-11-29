@@ -7,6 +7,7 @@ export const RECEIPT_REVIEW = gql`
       latest {
         id
         status
+        isDemoExample
         modelNeedsReview
         errorCode
         appliedAt

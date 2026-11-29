@@ -245,7 +245,7 @@ function ItemCard({
           )}
           {item.quantity > 1 && <span className="hint">×{item.quantity}</span>}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="item-card-controls">
           <span className="item-card-price">{total}</span>
           {!disabled && (
             <div className="item-card-actions">

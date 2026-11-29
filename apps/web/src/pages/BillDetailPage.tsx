@@ -447,7 +447,17 @@ export default function BillDetailPage() {
           </div>
 
           <ItemsList bill={bill} onChange={refetch} />
-          {!isFinalized && <ReceiptPanel key={bill.id} billId={bill.id} billUpdatedAt={bill.updatedAt} currency={bill.currency} onBillChanged={refetch} />}
+          {!isFinalized && (
+            <ReceiptPanel
+              key={bill.id}
+              billId={bill.id}
+              billUpdatedAt={bill.updatedAt}
+              currency={bill.currency}
+              onBillChanged={refetch}
+              onViewSummary={handleContinueToSummary}
+              canViewSummary={!publishing && bill.items.length > 0}
+            />
+          )}
 
           {!isFinalized && (
             <div className="add-item-area">

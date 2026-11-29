@@ -6,7 +6,7 @@ import type { Context } from "../context.js";
 import { logger } from "../logger.js";
 import { assertBillVersion, editBill, requireBillAccess } from "../schema/guards.js";
 import { assertBillMoney, billSubtotal, saveBillMoneyEdit } from "../schema/settlements.js";
-import { ReceiptDraftSchema } from "./contract.js";
+import { ReceiptDraftSchema, demoReceiptModel } from "./contract.js";
 import { extractReceipt, receiptModel, type ReceiptImage } from "./extract.js";
 
 const activeScanMs = 60_000;
@@ -34,6 +34,7 @@ export function receiptView(scan: ReceiptScan | null, now = Date.now()) {
     status: stale ? "FAILED" : scan.status,
     draft: parsed.success ? parsed.data : null,
     modelUsed: scan.modelUsed,
+    isDemoExample: scan.modelUsed === demoReceiptModel,
     modelNeedsReview: scan.modelNeedsReview,
     latencyMs: scan.latencyMs,
     estimatedCostUsd: scan.estimatedCostUsd,

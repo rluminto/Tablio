@@ -138,7 +138,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
           )}
 
           {showAppShell && (
-            <button type="button" className="topbar-command" onClick={openCommandPalette}>
+            <button type="button" className="topbar-command" aria-label="Search" onClick={openCommandPalette}>
               <Search size={16} aria-hidden="true" />
               <span>Search</span>
               <kbd>Ctrl K</kbd>
@@ -147,7 +147,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
 
           <div className="topbar-actions">
             {showTopbarNewBill && (
-              <button type="button" className="topbar-primary" onClick={handleNewBill}>
+              <button type="button" className="topbar-primary" aria-label="New bill" onClick={handleNewBill}>
                 <Plus size={16} aria-hidden="true" />
                 <span>New bill</span>
               </button>

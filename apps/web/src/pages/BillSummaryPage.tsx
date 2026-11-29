@@ -305,7 +305,7 @@ export default function BillSummaryPage() {
         </header>
 
         <div className="summary-workspace-grid">
-          <main className="summary-workspace-main">
+          <div className="summary-workspace-main">
             <section className="summary-hero-panel">
               <div className="summary-hero-copy">
                 <span className="panel-kicker">Total bill</span>
@@ -411,7 +411,7 @@ export default function BillSummaryPage() {
                             <strong>{from?.displayName ?? "Someone"}</strong>
                           </div>
                         </div>
-                        <span className="settlement-flow-arrow">
+                        <span className="settlement-flow-arrow" aria-hidden="true">
                           <ArrowRight size={15} />
                         </span>
                         <div className="settlement-party">
@@ -519,7 +519,7 @@ export default function BillSummaryPage() {
                 </div>
               </section>
             )}
-          </main>
+          </div>
 
           <aside className="summary-workspace-sidebar" aria-label="Summary controls">
             <section className="bill-summary-card summary-total-card">

@@ -19,7 +19,7 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "pnpm --filter @tablio/shared build && tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.17.0",

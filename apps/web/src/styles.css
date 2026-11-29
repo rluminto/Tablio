@@ -3727,6 +3727,58 @@ button.danger:hover {
   border-block: 1px solid var(--border, #35434a);
   margin-block: 1rem;
   padding-block: 1rem;
+  scroll-margin-block: 5.5rem 6.5rem;
+}
+
+.receipt-panel :is(input, button, [role="status"]) {
+  scroll-margin-block: 5.5rem 6.5rem;
+}
+
+.receipt-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.4fr);
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.receipt-check.has-issues {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+
+.receipt-check-result {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.receipt-check-result p {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--success);
+  font-weight: 700;
+}
+
+.receipt-check.has-issues .receipt-check-result p {
+  color: var(--warning);
+}
+
+.receipt-check-result strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-check input,
+.receipt-totals input,
+.receipt-line input {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .receipt-title,
@@ -3794,6 +3846,10 @@ button.danger:hover {
 }
 
 @media (max-width: 520px) {
+  .receipt-check {
+    grid-template-columns: 1fr;
+  }
+
   .receipt-line {
     grid-template-columns: minmax(3rem, 1fr) minmax(5rem, 1fr) auto;
   }

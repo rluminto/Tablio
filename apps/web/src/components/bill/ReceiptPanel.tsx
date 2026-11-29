@@ -1,6 +1,7 @@
 import { ApolloError, useMutation, useQuery } from "@apollo/client";
 import { ScanLine } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { maxReceiptBytes, receiptMimeTypes, type ReceiptDraft } from "@tablio/shared";
 import { APPLY_RECEIPT, RECEIPT_REVIEW } from "../../graphql/receipt";
 import { getAuthToken } from "../../lib/auth";
@@ -14,6 +15,7 @@ interface Result {
     latest: {
       id: string;
       status: "PROCESSING" | "VERIFIED" | "NEEDS_REVIEW" | "FAILED";
+      isDemoExample: boolean;
       draft: ReceiptDraft | null;
       modelNeedsReview: boolean;
       errorCode: string | null;
@@ -27,9 +29,14 @@ interface Props {
   billUpdatedAt: string;
   currency: string;
   onBillChanged: () => Promise<unknown>;
+  onViewSummary: () => void;
+  canViewSummary: boolean;
 }
 
-export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillChanged }: Props) {
+export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillChanged, onViewSummary, canViewSummary }: Props) {
+  const { hash } = useLocation();
+  const panel = useRef<HTMLElement>(null);
+  const importedStatus = useRef<HTMLParagraphElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -38,11 +45,26 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
     variables: { billId },
     fetchPolicy: "cache-and-network",
   });
-  const [apply, { loading: applying }] = useMutation<{ applyReceipt: boolean }>(APPLY_RECEIPT);
+  const [applying, setApplying] = useState(false);
+  const [addedHere, setAddedHere] = useState(false);
+  const [apply] = useMutation<{ applyReceipt: boolean }>(APPLY_RECEIPT);
   const review = data?.receiptReview;
   const scan = review?.latest;
   const processing = scan?.status === "PROCESSING";
-  const upload = review?.mode === "UPLOAD";
+  const demoExample = scan?.isDemoExample === true;
+  const showScanner = Boolean(review && review.mode !== "DISABLED" && !demoExample);
+  const upload = showScanner && review?.mode === "UPLOAD";
+  const visible = Boolean(error || scan || showScanner);
+
+  useEffect(() => {
+    if (hash !== "#receipt" || !visible || !panel.current) return;
+    panel.current.focus({ preventScroll: true });
+    panel.current.scrollIntoView({ block: "start" });
+  }, [hash, visible]);
+
+  useEffect(() => {
+    if (addedHere && !applying && scan?.appliedAt) importedStatus.current?.focus();
+  }, [addedHere, applying, scan?.appliedAt]);
 
   useEffect(() => {
     if (!processing || scanning) return;
@@ -64,6 +86,7 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
 
   async function scanImage() {
     setMessage(null);
+    setAddedHere(false);
     const picked = upload ? file : null;
     if (upload && !picked) return;
     const token = getAuthToken();
@@ -95,30 +118,38 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
   }
 
   async function addReceipt(receipt: ReceiptDraft) {
-    if (!scan) return;
+    if (!scan || applying) return;
     setMessage(null);
+    setApplying(true);
     try {
       await apply({ variables: { billId, scanId: scan.id, receipt, expectedBillUpdatedAt: billUpdatedAt } });
+      setAddedHere(true);
       setFile(null);
-      refresh();
-      void onBillChanged().catch(() => undefined);
+      const updated = await Promise.allSettled([refetch(), onBillChanged()]);
+      if (updated.some(({ status }) => status === "rejected")) {
+        setMessage("Receipt added. Refresh the bill to see the latest items.");
+      }
     } catch (failure) {
       if (failure instanceof ApolloError && failure.graphQLErrors.some((item) => item.extensions?.code === "CONFLICT")) {
         refresh();
         void onBillChanged().catch(() => undefined);
       }
       setMessage(failure instanceof Error ? failure.message : "Couldn’t add the receipt. Try again.");
+    } finally {
+      setApplying(false);
     }
   }
 
-  if (!review && !error) return null;
-  if (review?.mode === "DISABLED" && !scan) return null;
+  if (!visible) return null;
   const disabled = scanning || processing || applying;
   const showFailure = scan?.status === "FAILED" && !scanning && !message;
   return (
-    <section className="receipt-panel stack" aria-label="Scan a receipt">
+    <section className="receipt-panel stack" id="receipt" ref={panel} tabIndex={-1} aria-labelledby="receipt-panel-title">
       <div className="receipt-actions">
-        <div className="receipt-title"><ScanLine size={17} aria-hidden="true" /><h3>Scan a receipt</h3></div>
+        <div className="receipt-title">
+          <ScanLine size={17} aria-hidden="true" />
+          <h3 id="receipt-panel-title">{demoExample ? "Preloaded receipt" : "Scan a receipt"}</h3>
+        </div>
         {error && (
           <>
             <p className="hint error" role="alert">Receipt details couldn’t load.</p>
@@ -142,13 +173,13 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
             }} />
           </label>
         )}
-        {review && review.mode !== "DISABLED" && (
+        {showScanner && (
           <Button size="sm" onClick={scanImage} disabled={disabled || (upload ? !file : currency !== "USD")}>
             {scanning || processing ? "Scanning…" : upload ? "Scan image" : "Scan sample receipt"}
           </Button>
         )}
       </div>
-      {review?.mode === "SAMPLE" && (
+      {showScanner && review?.mode === "SAMPLE" && (
         <p className="hint">{currency === "USD" ? "The demo scans a bundled receipt from Juniper Table." : "The sample receipt requires a USD bill."}</p>
       )}
       {upload && <p className="hint">JPEG, PNG, or WebP up to 2 MB. Google Gemini processes the image for extraction.</p>}
@@ -158,7 +189,12 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
       {showFailure && <p className="hint error" role="status">
         {scan.errorCode === "TIMEOUT" ? "The scan timed out. Try again." : "This scan didn’t return readable receipt data. Try a clearer image or enter items manually."}
       </p>}
-      {scan?.appliedAt && <p className="hint success" role="status">Receipt added to the bill.</p>}
+      {scan?.appliedAt && (
+        <div className="receipt-actions">
+          <p className="hint success" role="status" tabIndex={-1} ref={importedStatus}>Receipt added to the bill.</p>
+          {demoExample && canViewSummary && <Button variant="primary" onClick={onViewSummary}>See who pays whom</Button>}
+        </div>
+      )}
       {scan?.draft && !scan.appliedAt && !scanning && (
         <ReceiptReviewEditor
           key={scan.id}

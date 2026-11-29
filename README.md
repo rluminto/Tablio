@@ -13,7 +13,7 @@ Tablio splits itemized bills for friends and groups. Create a group or join by i
 
 ## Quick Start
 
-For full local setup, see [SETUP.md](SETUP.md). For the student demo deployment, see [DEMO_DEPLOYMENT.md](DEMO_DEPLOYMENT.md).
+For full local setup, see [SETUP.md](SETUP.md). For the hosted demo, see the [deployment checklist](DEPLOYMENT.md).
 
 ```powershell
 pnpm install
@@ -68,7 +68,7 @@ scripts/
 ## Docs
 
 - [SETUP.md](SETUP.md): local setup, verification, and troubleshooting
-- [DEMO_DEPLOYMENT.md](DEMO_DEPLOYMENT.md): single-service Render deployment with Neon
+- [DEPLOYMENT.md](DEPLOYMENT.md): single-service Render deployment with Neon
 - [OPERATIONS.md](OPERATIONS.md): release checks, logs, migrations, and backup notes
 - [SPECS.md](SPECS.md): technical specification
 - [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md): product overview

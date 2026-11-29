@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: tablio
+    name: tablio-demo
     runtime: node
     plan: free
     region: oregon

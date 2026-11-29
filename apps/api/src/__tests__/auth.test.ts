@@ -62,6 +62,11 @@ describe("auth", () => {
       expect(verifyToken(token, "wrong-secret")).toBeNull();
     });
 
+    it("rejects expired demo sessions", () => {
+      const token = signToken({ ...user, isDemo: true }, secret, new Date(Date.now() - 1000));
+      expect(verifyToken(token, secret)).toBeNull();
+    });
+
     it("handles user without name", () => {
       const noName = { id: "u2", email: "b@c.com", name: null };
       const token = signToken(noName, secret);

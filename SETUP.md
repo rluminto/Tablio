@@ -41,7 +41,7 @@ ALLOWED_ORIGINS=http://localhost:5173
 EMAIL_DELIVERY=log
 ```
 
-With `EMAIL_DELIVERY=log`, signup verification and password reset links are printed in the API console. Hosted production requires SMTP settings; see [DEMO_DEPLOYMENT.md](DEMO_DEPLOYMENT.md).
+With `EMAIL_DELIVERY=log`, signup verification and password reset links are printed in the API console. To enable account emails in production, configure SMTP using the [deployment checklist](DEPLOYMENT.md).
 
 Edit `apps/web/.env.local` if your API is not using the default local URL:
 

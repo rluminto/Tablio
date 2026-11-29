@@ -26,9 +26,10 @@ const yoga = createYoga({
   schema,
   context: createContext,
   landingPage: env.NODE_ENV !== "production",
-  cors: {
-    origin: env.allowedOriginsList.length ? env.allowedOriginsList : undefined,
-    credentials: true,
+  graphiql: env.NODE_ENV !== "production",
+  cors: (request) => {
+    const origin = request.headers.get("origin");
+    return origin && env.allowedOriginsList.includes(origin) ? { origin, credentials: false } : false;
   },
   maskedErrors: {
     isDev: env.NODE_ENV !== "production",
@@ -99,7 +100,12 @@ const server = createServer((req, res) => {
     void handleReceiptScan(req, res);
     return;
   }
-  if (pathname === "/ready" && req.method === "GET") {
+  const probe = req.method === "GET" || req.method === "HEAD";
+  if (pathname === "/health" && probe) {
+    res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
+    return;
+  }
+  if (pathname === "/ready" && probe) {
     res.setHeader("Content-Type", "application/json");
     void prisma.$queryRaw`SELECT 1`.then(
       () => res.writeHead(200).end('{"ok":true}'),

@@ -14,6 +14,9 @@ export const demoResolvers = {
   },
   Mutation: {
     startDemo: async (_parent: unknown, _args: unknown, ctx: Context) => {
+      if (!ctx.env.DEMO_ENABLED) {
+        throw new GraphQLError("Demo accounts are unavailable here.", { extensions: { code: "FORBIDDEN" } });
+      }
       const now = new Date();
       if (now.getTime() >= windowEndsAt) {
         startsThisMinute = 0;

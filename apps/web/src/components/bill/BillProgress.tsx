@@ -1,4 +1,7 @@
-import { ArrowRight, CheckCircle2, DollarSign, Users } from "lucide-react";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CurrencyDollarIcon as DollarSign } from "@phosphor-icons/react/dist/csr/CurrencyDollar";
+import { UsersIcon as Users } from "@phosphor-icons/react/dist/csr/Users";
 import { Bill } from "../../types/bill";
 
 interface BillProgressProps {

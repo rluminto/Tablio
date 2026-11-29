@@ -87,6 +87,7 @@ export const SignUpInputSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(8),
   name: z.string().trim().min(1).max(80).nullish(),
+  stagingCode: z.string().trim().max(256).nullish(),
 });
 
 export const SignInInputSchema = z.object({

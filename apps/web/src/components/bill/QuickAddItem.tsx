@@ -1,6 +1,10 @@
 import { useMutation } from "@apollo/client";
 import { distributeEven } from "@tablio/shared";
-import { DollarSign, Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { CurrencyDollarIcon as DollarSign } from "@phosphor-icons/react/dist/csr/CurrencyDollar";
+import { MinusIcon as Minus } from "@phosphor-icons/react/dist/csr/Minus";
+import { PlusIcon as Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { ShoppingBagIcon as ShoppingBag } from "@phosphor-icons/react/dist/csr/ShoppingBag";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { useEffect, useState } from "react";
 import { ADD_ITEM } from "../../graphql/bill";
 import { formatCurrency, parseMoneyCents } from "../../lib/currency";

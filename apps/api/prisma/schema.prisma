@@ -44,6 +44,7 @@ model User {
   name      String?
   passwordHash String?
   emailVerified Boolean @default(false)
+  sessionVersion Int @default(0)
   emailVerificationTokenHash String? @unique
   emailVerificationExpiresAt DateTime?
   passwordResetTokenHash String? @unique

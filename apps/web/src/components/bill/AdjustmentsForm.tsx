@@ -1,5 +1,8 @@
 import { useMutation } from "@apollo/client";
-import { Percent, HandCoins, BadgeMinus, X } from "lucide-react";
+import { PercentIcon as Percent } from "@phosphor-icons/react/dist/csr/Percent";
+import { HandCoinsIcon as HandCoins } from "@phosphor-icons/react/dist/csr/HandCoins";
+import { MinusCircleIcon as BadgeMinus } from "@phosphor-icons/react/dist/csr/MinusCircle";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { useEffect, useId, useState } from "react";
 import { SET_ADJUSTMENTS } from "../../graphql/bill";
 import { formatCurrency, parseMoneyCents } from "../../lib/currency";
@@ -99,11 +102,9 @@ export default function AdjustmentsForm({ bill, onDone }: { bill: Bill; onDone: 
     <div className="adj-cards">
       {/* TAX */}
       <div className={`adj-card ${taxVal ? "has-value" : ""}`}>
-        <div className="adj-card-icon tax"><Percent size={16} /></div>
         <div className="adj-card-body">
           <label htmlFor={`${formId}-tax`} className="adj-card-label">Tax</label>
           <div className="adj-input-row">
-            <span className="adj-dollar">$</span>
             <input
               id={`${formId}-tax`}
               type="number"
@@ -130,11 +131,9 @@ export default function AdjustmentsForm({ bill, onDone }: { bill: Bill; onDone: 
 
       {/* TIP */}
       <div className={`adj-card ${tipVal ? "has-value" : ""}`}>
-        <div className="adj-card-icon tip"><HandCoins size={16} /></div>
         <div className="adj-card-body">
           <label htmlFor={`${formId}-tip`} className="adj-card-label">Tip</label>
           <div className="adj-input-row">
-            <span className="adj-dollar">$</span>
             <input
               id={`${formId}-tip`}
               type="number"
@@ -161,11 +160,9 @@ export default function AdjustmentsForm({ bill, onDone }: { bill: Bill; onDone: 
 
       {/* DISCOUNT */}
       <div className={`adj-card ${discountVal ? "has-value" : ""}`}>
-        <div className="adj-card-icon discount"><BadgeMinus size={16} /></div>
         <div className="adj-card-body">
           <label htmlFor={`${formId}-discount`} className="adj-card-label">Discount</label>
           <div className="adj-input-row">
-            <span className="adj-dollar">$</span>
             <input
               id={`${formId}-discount`}
               type="number"

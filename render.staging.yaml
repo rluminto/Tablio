@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: tablio-staging
+    runtime: node
+    plan: free
+    region: oregon
+    branch: codex/tablio-staging
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    buildCommand: >-
+      corepack enable &&
+      corepack prepare pnpm@9.12.1 --activate &&
+      pnpm install --frozen-lockfile --prod=false &&
+      pnpm build &&
+      test -n "$DIRECT_DATABASE_URL" &&
+      DATABASE_URL="$DIRECT_DATABASE_URL" pnpm --filter @tablio/api db:migrate:deploy
+    startCommand: pnpm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: VITE_API_URL
+        value: /graphql
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: STAGING_MODE
+        value: "true"
+      - key: STAGING_ALLOWED_EMAILS
+        sync: false
+      - key: STAGING_ACCESS_CODE
+        generateValue: true
+      - key: EMAIL_DELIVERY
+        value: resend
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RECEIPT_SCAN_MODE
+        value: upload
+      - key: RECEIPT_DAILY_LIMIT
+        value: "12"

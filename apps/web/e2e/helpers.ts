@@ -170,7 +170,7 @@ export async function mockPublicGraphQL(page: Page) {
     const query = body.query ?? "";
 
     if (operationName === "AppCapabilities") {
-      await route.fulfill({ json: { data: { appCapabilities: { accountEmailEnabled: true } } } });
+      await route.fulfill({ json: { data: { appCapabilities: { accountEmailEnabled: true, stagingMode: false, demoEnabled: true } } } });
       return;
     }
 

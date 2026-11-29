@@ -3,7 +3,7 @@ import { createYoga } from "graphql-yoga";
 import { schema } from "../schema.js";
 import { createContext, Context } from "../context.js";
 import { PrismaClient } from "@prisma/client";
-import { hashPassword, signToken } from "../auth.js";
+import { createAccountToken, hashAccountToken, hashPassword, signToken } from "../auth.js";
 import { env } from "../env.js";
 import { describeWithDatabase } from "./db-test.js";
 
@@ -110,6 +110,42 @@ describeWithDatabase("GraphQL API", () => {
       expect(result.data?.health.ok).toBe(true);
       expect(result.data?.health.now).toBeDefined();
     });
+  });
+
+  it("consumes a password reset once and invalidates every older signed session", async () => {
+    const resetToken = createAccountToken();
+    const user = await prisma.user.create({
+      data: {
+        email: `reset-${resetToken.slice(0, 12).toLowerCase()}@example.com`,
+        passwordHash: await hashPassword("old-test-password"),
+        passwordResetTokenHash: hashAccountToken(resetToken),
+        passwordResetExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    try {
+      const before = [signToken(user, env.JWT_SECRET), signToken({ id: user.id, email: user.email }, env.JWT_SECRET)];
+      for (const token of before) {
+        expect(expectGraphQLData(await executeGraphQL(yoga, "{ me { id } }", undefined, token))).toEqual({ me: { id: user.id } });
+      }
+      const reset = "mutation Reset($input: ResetPasswordInput!) { resetPassword(input: $input) }";
+      const input = { token: resetToken, password: "new-test-password" };
+      const attempts = await Promise.all([executeGraphQL(yoga, reset, { input }), executeGraphQL(yoga, reset, { input })]);
+      expect(attempts.filter((result) => result.data?.resetPassword)).toHaveLength(1);
+      expect(attempts.filter((result) => result.errors?.[0].extensions?.code === "VALIDATION_ERROR")).toHaveLength(1);
+      for (const token of before) {
+        expect(expectGraphQLData(await executeGraphQL(yoga, "{ me { id } }", undefined, token))).toEqual({ me: null });
+        expect((await executeGraphQL(yoga, "{ bills { id } }", undefined, token)).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+      }
+      const signIn = "mutation SignIn($input: SignInInput!) { signIn(input: $input) { token } }";
+      const result = await executeGraphQL<{ signIn: { token: string } }>(yoga, signIn, {
+        input: { email: user.email, password: input.password },
+      });
+      const token = expectGraphQLData(result).signIn.token;
+      expect(expectGraphQLData(await executeGraphQL(yoga, "{ me { id } }", undefined, token))).toEqual({ me: { id: user.id } });
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
   });
 
   describe("Bill CRUD", () => {

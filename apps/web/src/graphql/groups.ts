@@ -1,37 +1,19 @@
 import { gql } from "@apollo/client";
 
 export const GROUPS_QUERY = gql`
-  query Groups {
-    me {
-      id
-      email
-      name
+  query Groups($limit: Int, $offset: Int, $search: String, $sort: GroupSort) {
+    groups(limit: $limit, offset: $offset, search: $search, sort: $sort) {
+      id name memberCount billCount lastActivityAt
     }
-    groups {
-      id
-      name
-      ownerId
-      createdAt
-      members {
-        id
-        role
-        displayName
-        user {
-          id
-          name
-        }
-      }
-      bills {
-        id
-        title
-        status
-        currency
-        createdAt
-        participants {
-          id
-          displayName
-        }
-      }
+  }
+`;
+
+export const GROUP_DETAIL_QUERY = gql`
+  query GroupDetail($id: ID!) {
+    group(id: $id) {
+      id name ownerId memberCount billCount
+      members { id role displayName user { id name } }
+      bills(limit: 5) { id title status currency totalCents }
     }
   }
 `;

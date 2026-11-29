@@ -59,8 +59,9 @@ const transportLink = wsLink
  * Global error link — intercepts GraphQL and network errors.
  * On UNAUTHENTICATED or 401, clears the token and redirects to /auth.
  */
-const errorLink = onError(({ graphQLErrors, networkError }) => {
-  if (!getAuthToken()) return;
+const errorLink = onError(({ graphQLErrors, networkError, operation }) => {
+  const token = getAuthToken();
+  if (!token || operation.getContext().headers?.Authorization !== `Bearer ${token}`) return;
   if (graphQLErrors) {
     for (const err of graphQLErrors) {
       if (

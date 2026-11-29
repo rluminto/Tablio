@@ -1,30 +1,24 @@
 import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { AppProviders, routes } from "./App";
-import { HEALTH_QUERY } from "./graphql/bill";
 import { BILLS_QUERY } from "./graphql/dashboard";
 import { FRIENDS_QUERY, PENDING_REQUESTS_QUERY } from "./graphql/friends";
 import { GROUPS_QUERY } from "./graphql/groups";
 import { ME_QUERY } from "./lib/auth-context";
-import { APP_CAPABILITIES } from "./pages/AuthPage";
+import { APP_CAPABILITIES } from "./lib/useAppCapabilities";
 
-const nowIso = new Date().toISOString();
 const authUser = { id: "user-1", email: "newgrad@example.com", name: "New Grad", emailVerified: true, isDemo: false };
 
 const mocks = [
-  {
-    request: { query: HEALTH_QUERY },
-    result: { data: { health: { ok: true, now: nowIso, __typename: "Health" } } },
-  },
   {
     request: { query: ME_QUERY },
     result: { data: { me: null } },
   },
   {
     request: { query: APP_CAPABILITIES },
-    result: { data: { appCapabilities: { accountEmailEnabled: true } } },
+    result: { data: { appCapabilities: { accountEmailEnabled: true, stagingMode: false, demoEnabled: true } } },
   },
 ];
 
@@ -49,9 +43,9 @@ describe("App", () => {
 
     // Check for landing page content
     expect(screen.getByRole("heading", { name: /Split bills/i })).toBeInTheDocument();
-    expect(screen.getByText(/Get started/i)).toBeInTheDocument();
-    expect(screen.getByLabelText("Bill currency")).toHaveValue("USD");
-    expect(screen.getByText("Multi-currency")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Try the demo" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dinner at Juniper" })).toBeInTheDocument();
+    expect(screen.getByText("$79.25")).toBeInTheDocument();
   });
 
   it("renders auth page at /auth route", () => {
@@ -123,7 +117,7 @@ describe("App", () => {
     expect(screen.getByText(/missing a valid token/i)).toBeInTheDocument();
   });
 
-  it("shows field-level auth validation", () => {
+  it("shows field-level auth validation", async () => {
     const router = createMemoryRouter([
       {
         element: <AppProviders />,
@@ -138,7 +132,9 @@ describe("App", () => {
     );
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
-    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+    const submit = screen.getByRole("button", { name: /^sign in$/i });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
 
     expect(screen.getByText("Please enter a valid email address.")).toBeInTheDocument();
     expect(screen.getByText("Password is required.")).toBeInTheDocument();
@@ -146,7 +142,7 @@ describe("App", () => {
     expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("shows first-time dashboard starter path for authenticated users", async () => {
+  it("shows a clear first-bill action for an empty dashboard", async () => {
     window.localStorage.setItem("tablio.token", "test-token");
 
     const router = createMemoryRouter([
@@ -165,7 +161,7 @@ describe("App", () => {
             maxUsageCount: 2,
           },
           {
-            request: { query: BILLS_QUERY, variables: { limit: 24, offset: 0 } },
+            request: { query: BILLS_QUERY, variables: { limit: 25, offset: 0 } },
             result: { data: { bills: [], groups: [], me: authUser } },
           },
         ]}
@@ -176,11 +172,8 @@ describe("App", () => {
     );
 
     expect(await screen.findByRole("heading", { name: /Your bills/i })).toBeInTheDocument();
-    expect(screen.getByLabelText("Split progress")).toBeInTheDocument();
-    expect(screen.getByText("Create")).toBeInTheDocument();
-    expect(screen.getByText("Assign")).toBeInTheDocument();
-    expect(screen.getByText("Settle")).toBeInTheDocument();
     expect(await screen.findByText("Your first split starts here")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create your first bill" })).toBeInTheDocument();
   });
 
   it("shows dashboard query errors without also rendering the empty state", async () => {
@@ -201,7 +194,7 @@ describe("App", () => {
             result: { data: { me: authUser } },
           },
           {
-            request: { query: BILLS_QUERY, variables: { limit: 24, offset: 0 } },
+            request: { query: BILLS_QUERY, variables: { limit: 25, offset: 0 } },
             error: new Error("Dashboard offline"),
           },
         ]}
@@ -234,7 +227,7 @@ describe("App", () => {
             result: { data: { me: authUser } },
           },
           {
-            request: { query: GROUPS_QUERY },
+            request: { query: GROUPS_QUERY, variables: { limit: 21, offset: 0 } },
             error: new Error("Groups unavailable"),
           },
         ]}
@@ -244,7 +237,7 @@ describe("App", () => {
       </MockedProvider>,
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Groups unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Groups couldn’t load.");
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
     expect(screen.queryByText("No groups yet")).not.toBeInTheDocument();
   });

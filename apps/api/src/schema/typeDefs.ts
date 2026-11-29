@@ -38,6 +38,8 @@ export const typeDefs = /* GraphQL */ `
 
   type AppCapabilities {
     accountEmailEnabled: Boolean!
+    stagingMode: Boolean!
+    demoEnabled: Boolean!
   }
 
   type User {
@@ -49,13 +51,22 @@ export const typeDefs = /* GraphQL */ `
     createdAt: DateTime!
   }
 
+  enum GroupSort {
+    RECENT_ACTIVITY
+    NAME
+    NEWEST
+  }
+
   type Group {
     id: ID!
     name: String!
     ownerId: ID!
     owner: User!
     members: [GroupMember!]!
-    bills: [Bill!]!
+    bills(limit: Int): [Bill!]!
+    memberCount: Int!
+    lastActivityAt: DateTime!
+    billCount: Int!
     createdAt: DateTime!
     updatedAt: DateTime!
   }
@@ -134,6 +145,8 @@ export const typeDefs = /* GraphQL */ `
     payerParticipantId: ID
     createdBy: ID
     myShareCents: Int
+    groupId: ID
+    totalCents: Float!
   }
 
   input CreateBillInput {
@@ -146,6 +159,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   input SignUpInput {
+    stagingCode: String
     email: String!
     password: String!
     name: String
@@ -369,8 +383,8 @@ export const typeDefs = /* GraphQL */ `
     health: Health!
     appCapabilities: AppCapabilities!
     bill(id: ID!): Bill
-    bills(limit: Int, offset: Int): [Bill!]!
-    groups: [Group!]!
+    bills(limit: Int, offset: Int, search: String, status: BillStatus, groupId: ID, oldestFirst: Boolean): [Bill!]!
+    groups(limit: Int, offset: Int, search: String, sort: GroupSort): [Group!]!
     group(id: ID!): Group
     me: User
     friends: [Friend!]!

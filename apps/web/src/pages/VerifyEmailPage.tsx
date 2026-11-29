@@ -1,6 +1,8 @@
 import { ApolloError, gql, useMutation } from "@apollo/client";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { SpinnerGapIcon as Loader2 } from "@phosphor-icons/react/dist/csr/SpinnerGap";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import { useAuth } from "../lib/auth-context";
@@ -19,6 +21,7 @@ export default function VerifyEmailPage() {
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("Verifying your email...");
   const [verifyEmail] = useMutation(VERIFY_EMAIL);
+  const verification = useRef<{ token: string; request: Promise<unknown> } | null>(null);
   const { refetchUser } = useAuth();
 
   useEffect(() => {
@@ -32,7 +35,10 @@ export default function VerifyEmailPage() {
       }
 
       try {
-        await verifyEmail({ variables: { input: { token } } });
+        if (verification.current?.token !== token) {
+          verification.current = { token, request: verifyEmail({ variables: { input: { token } } }) };
+        }
+        await verification.current.request;
         if (!isActive) return;
         await refetchUser();
         setStatus("success");
@@ -60,7 +66,7 @@ export default function VerifyEmailPage() {
                 {status === "loading" && <Loader2 className="spin" size={28} aria-hidden="true" />}
                 {status === "success" && <CheckCircle2 size={32} aria-hidden="true" />}
                 {status === "error" && <AlertCircle size={32} aria-hidden="true" />}
-                <h2 className="auth-heading">Verify email</h2>
+                <h1 className="auth-heading">Verify email</h1>
                 <p className={`hint auth-subtext ${status === "error" ? "error" : status === "success" ? "success" : ""}`} aria-live="polite">
                   {message}
                 </p>

@@ -30,6 +30,7 @@ function createContext(user: Context["user"] = null, prismaUser = {}) {
         findFirst: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn(),
         ...prismaUser,
       },
     },
@@ -115,20 +116,16 @@ describe("auth resolvers", () => {
   it("verifies email tokens and clears one-time verification state", async () => {
     const token = "email-token-that-is-long-enough-for-tests";
     const ctx = createContext(null, {
-      findFirst: vi.fn().mockResolvedValue(baseUser),
-      update: vi.fn().mockResolvedValue({ ...baseUser, emailVerified: true }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     });
 
     await expect(authResolvers.Mutation.verifyEmail(null, { input: { token } }, ctx)).resolves.toBe(true);
 
-    expect(ctx.prisma.user.findFirst).toHaveBeenCalledWith({
+    expect(ctx.prisma.user.updateMany).toHaveBeenCalledWith({
       where: {
         emailVerificationTokenHash: hashAccountToken(token),
         emailVerificationExpiresAt: { gt: expect.any(Date) },
       },
-    });
-    expect(ctx.prisma.user.update).toHaveBeenCalledWith({
-      where: { id: "user-1" },
       data: {
         emailVerified: true,
         emailVerificationTokenHash: null,
@@ -139,7 +136,7 @@ describe("auth resolvers", () => {
 
   it("rejects invalid or expired email verification tokens", async () => {
     const ctx = createContext(null, {
-      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     });
 
     await expect(
@@ -153,7 +150,7 @@ describe("auth resolvers", () => {
     const token = "password-token-that-is-long-enough-for-tests";
     const ctx = createContext(null, {
       findFirst: vi.fn().mockResolvedValue(baseUser),
-      update: vi.fn().mockResolvedValue(baseUser),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     });
 
     await expect(
@@ -167,8 +164,13 @@ describe("auth resolvers", () => {
       },
     });
 
-    const updateArgs = vi.mocked(ctx.prisma.user.update).mock.calls[0]?.[0];
-    expect(updateArgs.where).toEqual({ id: "user-1" });
+    const updateArgs = vi.mocked(ctx.prisma.user.updateMany).mock.calls[0]?.[0];
+    expect(updateArgs.where).toEqual({
+      id: "user-1",
+      passwordResetTokenHash: hashAccountToken(token),
+      passwordResetExpiresAt: { gt: expect.any(Date) },
+    });
+    expect(updateArgs.data.sessionVersion).toEqual({ increment: 1 });
     expect(updateArgs.data.passwordResetTokenHash).toBeNull();
     expect(updateArgs.data.passwordResetExpiresAt).toBeNull();
     expect(updateArgs.data.passwordHash).not.toBe("BetterPass123!");

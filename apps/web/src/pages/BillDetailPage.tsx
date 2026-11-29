@@ -1,19 +1,15 @@
 import { useMutation, useQuery } from "@apollo/client";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Calculator,
-  Check,
-  CheckCircle,
-  CreditCard,
-  Edit3,
-  Receipt,
-  RefreshCw,
-  Share2,
-  Trash2,
-  UserPlus,
-  Users,
-} from "lucide-react";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CreditCardIcon as CreditCard } from "@phosphor-icons/react/dist/csr/CreditCard";
+import { PencilSimpleIcon as Edit3 } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ShareNetworkIcon as Share2 } from "@phosphor-icons/react/dist/csr/ShareNetwork";
+import { TrashIcon as Trash2 } from "@phosphor-icons/react/dist/csr/Trash";
+import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/dist/csr/UserPlus";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
@@ -24,7 +20,7 @@ import ItemsList from "../components/bill/ItemsList";
 import ReceiptPanel from "../components/bill/ReceiptPanel";
 import AdjustmentsForm from "../components/bill/AdjustmentsForm";
 import Layout from "../components/layout/Layout";
-import Badge from "../components/ui/Badge";
+import BillStatus from "../components/ui/BillStatus";
 import Button from "../components/ui/Button";
 import ConfirmDialog, { useConfirm } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
@@ -128,6 +124,7 @@ export default function BillDetailPage() {
   });
 
   const isFinalized = bill?.status === "FINALIZED";
+  const [reviewingReceipt, setReviewingReceipt] = useState(false);
   const isDraft = bill?.status === "DRAFT";
   const currentParticipant = useMemo(
     () => (user ? bill?.participants.find((participant) => participant.userId === user.id) : undefined),
@@ -228,7 +225,6 @@ export default function BillDetailPage() {
   }, [bill?.adjustments]);
 
   const totalCents = subtotalCents + adjustmentSummary.tax + adjustmentSummary.tip - adjustmentSummary.discount;
-  const payer = bill?.participants.find((participant) => participant.id === bill.payerParticipantId);
   const assignedItemCount = bill?.items.filter((item) => item.shares.some((share) => share.shareWeight > 0)).length ?? 0;
   const completionSteps = [
     { label: "Add people", done: (bill?.participants.length ?? 0) >= 2 },
@@ -341,11 +337,7 @@ export default function BillDetailPage() {
                 </button>
               </h1>
             )}
-            {isDraft && (
-              <Badge tone="warning" className="bill-status-pill">
-                <Edit3 size={12} /> Draft
-              </Badge>
-            )}
+            <BillStatus status={bill.status} />
           </div>
 
           <div className="header-actions">
@@ -368,128 +360,126 @@ export default function BillDetailPage() {
         <div className="bill-workspace-grid">
           <div className="bill-workspace-main">
 
-        {/* People */}
-        <section className="bill-section-v2 people-section">
-          <div className="section-label">
-            <Users size={16} /> People
-          </div>
-          <div className="people-row">
-            {bill.participants.map((p) => {
-              const isPayer = p.id === bill.payerParticipantId;
-              const isConfirmed = !!p.confirmedAt;
-              const isCurrentUser = p.id === currentParticipant?.id;
-              return (
-                <div key={p.id} className={`person-chip ${isPayer ? "is-payer" : ""} ${isConfirmed ? "is-confirmed" : ""} ${isCurrentUser ? "is-current-user" : ""}`}>
-                  <div className={`person-avatar ${isConfirmed ? "done" : ""}`}>{isConfirmed ? <Check size={14} /> : p.displayName.charAt(0).toUpperCase()}</div>
-                  <span className="person-name">{p.displayName}</span>
-                  {isCurrentUser && <span className="you-tag">You</span>}
-                  {isPayer && <span className="payer-tag">Paid</span>}
-                  {isConfirmed && !isPayer && <span className="done-tag-sm">Done</span>}
-                  {!isFinalized && !isPayer && (
-                    <div className="person-actions">
-                      <button type="button" className="chip-action" onClick={() => handleSetPayer(p.id)} title="Set as payer" aria-label={`Set ${p.displayName} as payer`}>
-                        <CreditCard size={12} />
-                      </button>
-                      {bill.participants.length > 1 && (isOwner || isCurrentUser) && (
-                        <button type="button" className="chip-action danger" onClick={() => handleRemovePerson(p.id, p.displayName)} title="Remove" aria-label={`Remove ${p.displayName}`}>
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {!isFinalized && (
-              showAddPerson ? (
-                <form onSubmit={handleAddPerson} className="add-person-inline">
-                  <input
-                    value={newPersonName}
-                    onChange={(e) => {
-                      setNewPersonName(e.target.value.slice(0, 80));
-                      if (addPersonError) setAddPersonError(null);
-                    }}
-                    placeholder="Name"
-                    autoFocus
-                    aria-label="Person name"
-                    aria-invalid={!!addPersonError || undefined}
-                    aria-describedby={addPersonError ? "add-person-error" : undefined}
-                    className="add-person-input"
-                    maxLength={80}
+            <section className="bill-section-v2 items-section">
+              {!reviewingReceipt && <div className="section-label">
+                <h2>Items</h2>
+                {bill.items.length > 0 && <span className="count-badge">{bill.items.length}</span>}
+              </div>}
+
+              {!isFinalized && (
+                <ReceiptPanel
+                  key={bill.id}
+                  billId={bill.id}
+                  billUpdatedAt={bill.updatedAt}
+                  currency={bill.currency}
+                  onBillChanged={refetch}
+                  onViewSummary={handleContinueToSummary}
+                  onReviewingChange={setReviewingReceipt}
+                  canViewSummary={!publishing && bill.items.length > 0}
+                />
+              )}
+
+              {!reviewingReceipt && <ItemsList bill={bill} onChange={refetch} />}
+              {!isFinalized && !reviewingReceipt && (
+                <div className="add-item-area">
+                  <QuickAddItem
+                    billId={bill.id}
+                    billUpdatedAt={bill.updatedAt}
+                    participants={bill.participants}
+                    currency={bill.currency}
+                    onDone={refetch}
                   />
-                  <button type="submit" className="primary small" disabled={joining}>Add</button>
-                  <button type="button" className="ghost small" onClick={() => { setShowAddPerson(false); setNewPersonName(""); setAddPersonError(null); }}>Cancel</button>
-                  {addPersonError && (
-                    <p id="add-person-error" className="hint error add-person-error">
-                      {addPersonError}
-                    </p>
-                  )}
-                </form>
-              ) : (
-                <button type="button" className="add-person-btn" onClick={() => setShowAddPerson(true)}>
-                  <UserPlus size={16} /> Add person
-                </button>
-              )
-            )}
-          </div>
-          {!bill.payerParticipantId && !isFinalized && (
-            <p className="hint payer-hint">
-              <CreditCard size={14} /> Tap the card icon to set who paid
-            </p>
-          )}
-        </section>
-
-        {/* Items */}
-        <section className="bill-section-v2 items-section">
-          <div className="section-label">
-            <Receipt size={16} /> Items
-            {bill.items.length > 0 && <span className="count-badge">{bill.items.length}</span>}
-          </div>
-
-          <ItemsList bill={bill} onChange={refetch} />
-          {!isFinalized && (
-            <ReceiptPanel
-              key={bill.id}
-              billId={bill.id}
-              billUpdatedAt={bill.updatedAt}
-              currency={bill.currency}
-              onBillChanged={refetch}
-              onViewSummary={handleContinueToSummary}
-              canViewSummary={!publishing && bill.items.length > 0}
-            />
-          )}
-
-          {!isFinalized && (
-            <div className="add-item-area">
-              <QuickAddItem
-                billId={bill.id}
-                billUpdatedAt={bill.updatedAt}
-                participants={bill.participants}
-                currency={bill.currency}
-                onDone={refetch}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* Adjustments */}
-        <section className="bill-section-v2">
-          <div className="section-label">
-            <Calculator size={16} /> Tax, Tip & Discounts
-          </div>
-          <AdjustmentsForm bill={bill} onDone={refetch} />
-        </section>
+                </div>
+              )}
+            </section>
 
           </div>
 
           <aside className="bill-workspace-sidebar" aria-label="Bill summary">
+            <section className="bill-section-v2 people-section">
+              <div className="section-label">
+                <h2>People</h2>
+              </div>
+              <div className="people-row">
+                {bill.participants.map((p) => {
+                  const isPayer = p.id === bill.payerParticipantId;
+                  const isConfirmed = !!p.confirmedAt;
+                  const isCurrentUser = p.id === currentParticipant?.id;
+                  return (
+                    <div key={p.id} className={`person-chip ${isPayer ? "is-payer" : ""} ${isConfirmed ? "is-confirmed" : ""} ${isCurrentUser ? "is-current-user" : ""}`}>
+                      <div className={`person-avatar ${isConfirmed ? "done" : ""}`}>{isConfirmed ? <Check size={14} /> : p.displayName.charAt(0).toUpperCase()}</div>
+                      <span className="person-name">{p.displayName}</span>
+                      {isCurrentUser && <span className="you-tag">You</span>}
+                      {isPayer && <span className="payer-tag">Paid</span>}
+                      {isConfirmed && !isPayer && <span className="done-tag-sm">Done</span>}
+                      {!isFinalized && !isPayer && (
+                        <div className="person-actions">
+                          <button type="button" className="chip-action" onClick={() => handleSetPayer(p.id)} title="Set as payer" aria-label={`Set ${p.displayName} as payer`}>
+                            <CreditCard size={12} />
+                          </button>
+                          {bill.participants.length > 1 && (isOwner || isCurrentUser) && (
+                            <button type="button" className="chip-action danger" onClick={() => handleRemovePerson(p.id, p.displayName)} title="Remove" aria-label={`Remove ${p.displayName}`}>
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {!isFinalized && (
+                  showAddPerson ? (
+                    <form onSubmit={handleAddPerson} className="add-person-inline">
+                      <input
+                        value={newPersonName}
+                        onChange={(e) => {
+                          setNewPersonName(e.target.value.slice(0, 80));
+                          if (addPersonError) setAddPersonError(null);
+                        }}
+                        placeholder="Name"
+                        autoFocus
+                        aria-label="Person name"
+                        aria-invalid={!!addPersonError || undefined}
+                        aria-describedby={addPersonError ? "add-person-error" : undefined}
+                        className="add-person-input"
+                        maxLength={80}
+                      />
+                      <button type="submit" className="primary small" disabled={joining}>Add</button>
+                      <button type="button" className="ghost small" onClick={() => { setShowAddPerson(false); setNewPersonName(""); setAddPersonError(null); }}>Cancel</button>
+                      {addPersonError && (
+                        <p id="add-person-error" className="hint error add-person-error">
+                          {addPersonError}
+                        </p>
+                      )}
+                    </form>
+                  ) : (
+                    <button type="button" className="add-person-btn" onClick={() => setShowAddPerson(true)}>
+                      <UserPlus size={16} /> Add person
+                    </button>
+                  )
+                )}
+              </div>
+              {!bill.payerParticipantId && !isFinalized && (
+                <p className="hint payer-hint">
+                  <CreditCard size={14} /> Choose who covered the bill.
+                </p>
+              )}
+            </section>
+
+            {!reviewingReceipt && <>
+            <section className="bill-section-v2">
+              <div className="section-label">
+                <h2>Tax, tip and discounts</h2>
+              </div>
+              <AdjustmentsForm bill={bill} onDone={refetch} />
+            </section>
+
             <section className="bill-summary-card">
               <div className="bill-summary-card-header">
                 <div>
                   <span className="panel-kicker">Current total</span>
                   <strong>{format(totalCents)}</strong>
                 </div>
-                <Badge tone={isDraft ? "warning" : "accent"}>{isDraft ? "Draft" : "Open"}</Badge>
               </div>
 
               <div className="bill-total-rows">
@@ -530,21 +520,6 @@ export default function BillDetailPage() {
               </div>
             </section>
 
-            <section className="bill-context-card">
-              <div className="bill-context-row">
-                <span>People</span>
-                <strong>{bill.participants.length}</strong>
-              </div>
-              <div className="bill-context-row">
-                <span>Items</span>
-                <strong>{bill.items.length}</strong>
-              </div>
-              <div className="bill-context-row">
-                <span>Paid by</span>
-                <strong>{payer?.displayName ?? "Not set"}</strong>
-              </div>
-            </section>
-
             <section className="bill-side-actions">
               <p className="hint cta-hint">
                 {bill.items.length === 0
@@ -570,6 +545,7 @@ export default function BillDetailPage() {
                 )}
               </Button>
             </section>
+            </>}
           </aside>
         </div>
 

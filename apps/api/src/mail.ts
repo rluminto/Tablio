@@ -67,6 +67,16 @@ export async function sendAccountEmail(env: Env, email: AccountEmail) {
   }
 
   const body = getBody(email);
+  if (env.EMAIL_DELIVERY === "resend") {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [email.to], subject: getSubject(email.purpose), text: body }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new Error(`Email provider rejected the request (HTTP ${response.status})`);
+    return;
+  }
   await getTransporter(env).sendMail({
     from: env.EMAIL_FROM,
     to: email.to,

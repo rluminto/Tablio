@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timingSafeEqual } from "node:crypto";
 import { GraphQLError } from "graphql";
 import { Context } from "../../context.js";
 import {
@@ -32,6 +33,17 @@ function requireAccountEmail(ctx: Context) {
       extensions: { code: "FORBIDDEN" },
     });
   }
+}
+
+function stagingAllowsEmail(ctx: Context, email: string) {
+  return !ctx.env.STAGING_MODE || ctx.env.stagingAllowedEmails.includes(email);
+}
+
+function stageCodeMatches(code: string | null | undefined, expected: string | undefined) {
+  return Boolean(code && expected && timingSafeEqual(
+    Buffer.from(hashAccountToken(code), "hex"),
+    Buffer.from(hashAccountToken(expected), "hex"),
+  ));
 }
 
 /** In-memory rate limiter for auth endpoints */
@@ -91,6 +103,7 @@ async function sendAccountLink(
       purpose,
       link: accountActionUrl(ctx, path, token),
     });
+    return true;
   } catch (error) {
     logger.error(
       {
@@ -101,6 +114,7 @@ async function sendAccountLink(
       },
       error instanceof Error ? error.message : "Failed to send account email",
     );
+    return false;
   }
 }
 
@@ -113,14 +127,15 @@ async function issueEmailVerification(ctx: Context, user: { id: string; email: s
       emailVerificationExpiresAt: new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS),
     },
   });
-  await sendAccountLink(ctx, user, "verify-email", token);
+  return sendAccountLink(ctx, user, "verify-email", token);
 }
 
 export const authResolvers = {
   Query: {
     me: async (_parent: unknown, _args: unknown, ctx: Context) => {
-      if (!ctx.user) return null;
-      return ctx.prisma.user.findUnique({ where: { id: ctx.user.id } });
+      const session = ctx.session ?? ctx.user;
+      if (!session) return null;
+      return ctx.prisma.user.findUnique({ where: { id: session.id } });
     },
   },
   Mutation: {
@@ -133,6 +148,9 @@ export const authResolvers = {
       }
 
       checkRateLimit(`signup:${email}`, SIGN_UP_LIMIT);
+      if (ctx.env.STAGING_MODE && (!stagingAllowsEmail(ctx, email) || !stageCodeMatches(data.stagingCode, ctx.env.STAGING_ACCESS_CODE))) {
+        throw new GraphQLError("Use an approved testing email and staging access code.", { extensions: { code: "FORBIDDEN" } });
+      }
 
       const existing = await ctx.prisma.user.findUnique({ where: { email } });
       if (existing) {
@@ -156,7 +174,7 @@ export const authResolvers = {
 
       await sendAccountLink(ctx, user, "verify-email", emailVerificationToken);
 
-      const token = signToken({ id: user.id, email: user.email, name: user.name }, ctx.env.JWT_SECRET);
+      const token = signToken(user, ctx.env.JWT_SECRET);
       return { token, user };
     },
     signIn: async (_parent: unknown, { input }: { input: SignInInput }, ctx: Context) => {
@@ -166,7 +184,7 @@ export const authResolvers = {
       checkRateLimit(`signin:${email}`, SIGN_IN_LIMIT);
 
       const user = await ctx.prisma.user.findUnique({ where: { email } });
-      if (!user?.passwordHash) {
+      if (!user?.passwordHash || !stagingAllowsEmail(ctx, email)) {
         throw new GraphQLError("Invalid credentials", {
           extensions: { code: "BAD_USER_INPUT" },
         });
@@ -179,43 +197,42 @@ export const authResolvers = {
         });
       }
 
-      const token = signToken({ id: user.id, email: user.email, name: user.name }, ctx.env.JWT_SECRET);
+      const token = signToken(user, ctx.env.JWT_SECRET);
       return { token, user };
     },
     requestEmailVerification: async (_parent: unknown, _args: unknown, ctx: Context): Promise<boolean> => {
       requireAccountEmail(ctx);
-      const sessionUser = requireUser(ctx);
+      const sessionUser = requireUser({ user: ctx.session ?? ctx.user });
       checkRateLimit(`verify:${sessionUser.id}`, EMAIL_VERIFICATION_LIMIT);
 
       const user = await ctx.prisma.user.findUnique({ where: { id: sessionUser.id } });
       if (!user || user.emailVerified) return true;
 
-      await issueEmailVerification(ctx, user);
+      if (!await issueEmailVerification(ctx, user)) {
+        throw new GraphQLError("Email delivery is temporarily unavailable. Try sending the link again.", {
+          extensions: { code: "EMAIL_UNAVAILABLE" },
+        });
+      }
       return true;
     },
     verifyEmail: async (_parent: unknown, { input }: { input: VerifyEmailInput }, ctx: Context): Promise<boolean> => {
       const data = VerifyEmailInputSchema.parse(input);
-      const user = await ctx.prisma.user.findFirst({
+      const { count } = await ctx.prisma.user.updateMany({
         where: {
           emailVerificationTokenHash: hashAccountToken(data.token),
           emailVerificationExpiresAt: { gt: new Date() },
         },
-      });
-
-      if (!user) {
-        throw new GraphQLError("Verification link is invalid or expired.", {
-          extensions: { code: "VALIDATION_ERROR" },
-        });
-      }
-
-      await ctx.prisma.user.update({
-        where: { id: user.id },
         data: {
           emailVerified: true,
           emailVerificationTokenHash: null,
           emailVerificationExpiresAt: null,
         },
       });
+      if (count !== 1) {
+        throw new GraphQLError("Verification link is invalid or expired.", {
+          extensions: { code: "VALIDATION_ERROR" },
+        });
+      }
 
       return true;
     },
@@ -229,6 +246,7 @@ export const authResolvers = {
       const email = normalizeEmail(data.email);
 
       checkRateLimit(`password-reset:${email}`, PASSWORD_RESET_LIMIT);
+      if (!stagingAllowsEmail(ctx, email)) return true;
 
       const user = await ctx.prisma.user.findUnique({ where: { email } });
       if (!user?.passwordHash) return true;
@@ -264,14 +282,25 @@ export const authResolvers = {
         });
       }
 
-      await ctx.prisma.user.update({
-        where: { id: user.id },
+      const passwordHash = await hashPassword(data.password);
+      const { count } = await ctx.prisma.user.updateMany({
+        where: {
+          id: user.id,
+          passwordResetTokenHash: hashAccountToken(data.token),
+          passwordResetExpiresAt: { gt: new Date() },
+        },
         data: {
-          passwordHash: await hashPassword(data.password),
+          passwordHash,
           passwordResetTokenHash: null,
           passwordResetExpiresAt: null,
+          sessionVersion: { increment: 1 },
         },
       });
+      if (count !== 1) {
+        throw new GraphQLError("Password reset link is invalid or expired.", {
+          extensions: { code: "VALIDATION_ERROR" },
+        });
+      }
 
       return true;
     },

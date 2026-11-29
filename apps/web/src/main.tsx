@@ -5,9 +5,13 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { client } from "./lib/apollo";
 import { installGlobalErrorReporting } from "./lib/error-reporting";
+import "@fontsource/instrument-serif/latin-400.css";
+import "@fontsource-variable/dm-sans/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
+import "./styles/tokens.css";
 import "./app.css";
 import "./styles.css";
-import "./modern.css";
+import "./workspace.css";
 
 installGlobalErrorReporting();
 

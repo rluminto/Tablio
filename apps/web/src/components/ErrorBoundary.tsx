@@ -1,4 +1,6 @@
-import { AlertCircle, Home, RefreshCw } from "lucide-react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { HouseIcon as Home } from "@phosphor-icons/react/dist/csr/House";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { Component, ErrorInfo, ReactNode } from "react";
 import { reportClientError } from "../lib/error-reporting";
 
@@ -71,14 +73,14 @@ export default class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleRetry}
-                className="error-boundary-button error-boundary-button-primary"
+                className="ui-button ui-button-primary"
               >
                 <RefreshCw size={16} />
                 Try again
               </button>
               <a
                 href="/"
-                className="error-boundary-button error-boundary-button-secondary"
+                className="ui-button ui-button-secondary"
               >
                 <Home size={16} />
                 Go home

@@ -8,17 +8,17 @@ export type GroupMember = {
 export type GroupBill = {
   id: string;
   title: string;
-  status: string;
+  status: "DRAFT" | "OPEN" | "FINALIZED";
   currency: string;
-  createdAt: string;
-  participants: { id: string; displayName: string }[];
+  totalCents: number;
 };
 
 export type Group = {
   id: string;
   name: string;
   ownerId: string;
-  createdAt: string;
+  memberCount: number;
+  billCount: number;
   members: GroupMember[];
   bills: GroupBill[];
 };

@@ -19,7 +19,7 @@ import { handleReceiptScan, receiptScanPath } from "./receipts/http.js";
 const webApp = env.NODE_ENV === "production" ? productionWebApp() : null;
 const expectedCodes = new Set([
   "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "VALIDATION_ERROR",
-  "BILL_FINALIZED", "BAD_USER_INPUT", "RATE_LIMITED", "CONFLICT",
+  "BILL_FINALIZED", "BAD_USER_INPUT", "RATE_LIMITED", "CONFLICT", "EMAIL_UNAVAILABLE",
 ]);
 
 const yoga = createYoga({

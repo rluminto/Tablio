@@ -1,16 +1,16 @@
 import type {
   Group as PrismaGroup,
   GroupMember,
-  Prisma,
   User,
 } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { GraphQLError } from "graphql";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createAccountToken, hashAccountToken } from "../../auth.js";
 import { Context } from "../../context.js";
 import { requireUser } from "../guards.js";
-import { AddGroupMemberInputSchema, CreateGroupInputSchema, GroupInviteCodeSchema, RemoveGroupMemberInputSchema } from "../inputs.js";
+import { AddGroupMemberInputSchema, CreateGroupInputSchema, GroupInviteCodeSchema, QueryPaginationSchema, RemoveGroupMemberInputSchema } from "../inputs.js";
 
 type CreateGroupInput = z.infer<typeof CreateGroupInputSchema>;
 type AddGroupMemberInput = z.infer<typeof AddGroupMemberInputSchema>;
@@ -19,6 +19,16 @@ type RemoveGroupMemberInput = z.infer<typeof RemoveGroupMemberInputSchema>;
 type GroupParent = PrismaGroup & {
   owner?: User;
   members?: GroupMember[];
+  _count?: { members: number; bills?: number };
+  memberCount?: number;
+  billCount?: number;
+  lastActivityAt?: Date;
+};
+
+const directoryOrder = {
+  RECENT_ACTIVITY: Prisma.sql`"lastActivityAt" DESC, g.id DESC`,
+  NAME: Prisma.sql`lower(g.name) ASC, g.id ASC`,
+  NEWEST: Prisma.sql`g."createdAt" DESC, g.id DESC`,
 };
 
 type GroupMemberParent = GroupMember & {
@@ -35,11 +45,37 @@ async function requireGroupManager(tx: Prisma.TransactionClient, groupId: string
 
 export const groupResolvers = {
   Query: {
-    groups: async (_parent: unknown, _args: unknown, ctx: Context) => {
+    groups: async (_parent: unknown, args: { limit?: number; offset?: number; search?: string; sort?: keyof typeof directoryOrder }, ctx: Context) => {
       const user = requireUser(ctx);
+      if (args.limit != null || args.offset != null || args.sort != null || args.search?.trim()) {
+        const { limit, offset } = QueryPaginationSchema.parse(args);
+        const search = args.search?.trim().slice(0, 80) ?? "";
+        const order = directoryOrder[args.sort ?? "RECENT_ACTIVITY"];
+        return ctx.prisma.$queryRaw<GroupParent[]>`
+          SELECT g.*, members.count AS "memberCount", bills.count AS "billCount",
+            GREATEST(g."updatedAt", members.latest, bills.latest) AS "lastActivityAt"
+          FROM "Group" g
+          JOIN "GroupMember" membership ON membership."groupId" = g.id AND membership."userId" = ${user.id}
+          CROSS JOIN LATERAL (
+            SELECT COUNT(*)::int AS count, MAX(m."updatedAt") AS latest
+            FROM "GroupMember" m WHERE m."groupId" = g.id
+          ) members
+          CROSS JOIN LATERAL (
+            SELECT COUNT(*)::int AS count, MAX(b."updatedAt") AS latest
+            FROM "Bill" b
+            WHERE b."groupId" = g.id AND (b."createdBy" = ${user.id} OR EXISTS (
+              SELECT 1 FROM "BillParticipant" p WHERE p."billId" = b.id AND p."userId" = ${user.id}
+            ))
+          ) bills
+          WHERE strpos(lower(g.name), lower(${search})) > 0 OR ${search} = ''
+          ORDER BY ${order}
+          LIMIT ${limit} OFFSET ${offset}
+        `;
+      }
       return ctx.prisma.group.findMany({
         where: { members: { some: { userId: user.id } } },
-        orderBy: { createdAt: "desc" },
+        include: { _count: { select: { members: true } } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       });
     },
     group: async (_parent: unknown, args: { id: string }, ctx: Context) => {
@@ -176,13 +212,17 @@ export const groupResolvers = {
       parent.owner ?? ctx.prisma.user.findUnique({ where: { id: parent.ownerId } }),
     members: (parent: GroupParent, _args: unknown, ctx: Context) =>
       parent.members ?? ctx.prisma.groupMember.findMany({ where: { groupId: parent.id }, orderBy: { createdAt: "asc" } }),
-    bills: (parent: GroupParent, _args: unknown, ctx: Context) => {
+    memberCount: (parent: GroupParent, _args: unknown, ctx: Context) =>
+      parent.memberCount ?? parent._count?.members ?? parent.members?.length ?? ctx.prisma.groupMember.count({ where: { groupId: parent.id } }),
+    billCount: (parent: GroupParent, _args: unknown, ctx: Context) =>
+      parent.billCount ?? ctx.prisma.bill.count({ where: { groupId: parent.id, ...visibleGroupBills(requireUser(ctx).id) } }),
+    lastActivityAt: (parent: GroupParent) => parent.lastActivityAt ?? parent.updatedAt,
+    bills: (parent: GroupParent, args: { limit?: number }, ctx: Context) => {
       const user = requireUser(ctx);
       return ctx.prisma.bill.findMany({
-        where: {
-          groupId: parent.id,
-          OR: [{ createdBy: user.id }, { participants: { some: { userId: user.id } } }],
-        },
+        where: { groupId: parent.id, ...visibleGroupBills(user.id) },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        ...(args.limit != null && { take: QueryPaginationSchema.parse(args).limit, include: { items: true, adjustments: true } }),
       });
     },
   },
@@ -191,3 +231,7 @@ export const groupResolvers = {
       parent.user ?? ctx.prisma.user.findUnique({ where: { id: parent.userId } }),
   },
 };
+
+function visibleGroupBills(userId: string): Prisma.BillWhereInput {
+  return { OR: [{ createdBy: userId }, { participants: { some: { userId } } }] };
+}

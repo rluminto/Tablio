@@ -10,7 +10,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("@apollo") || id.includes("graphql")) return "apollo";
-          if (id.includes("lucide-react")) return "icons";
+          if (id.includes("@phosphor-icons")) return "icons";
           if (id.includes("react") || id.includes("@remix-run")) return "react";
           return "vendor";
         },

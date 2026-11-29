@@ -1,11 +1,20 @@
-import { ApolloError, gql, useMutation, useQuery } from "@apollo/client";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, UserRound } from "lucide-react";
+import { ApolloError, gql, useMutation } from "@apollo/client";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { EyeSlashIcon as EyeOff } from "@phosphor-icons/react/dist/csr/EyeSlash";
+import { SpinnerGapIcon as Loader2 } from "@phosphor-icons/react/dist/csr/SpinnerGap";
+import { LockSimpleIcon as Lock } from "@phosphor-icons/react/dist/csr/LockSimple";
+import { EnvelopeSimpleIcon as Mail } from "@phosphor-icons/react/dist/csr/EnvelopeSimple";
+import { UserIcon as UserRound } from "@phosphor-icons/react/dist/csr/User";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useStartDemo } from "../lib/useStartDemo";
+import { useAppCapabilities } from "../lib/useAppCapabilities";
 
 const SIGN_UP = gql`
   mutation SignUp($input: SignUpInput!) {
@@ -41,23 +50,12 @@ const REQUEST_EMAIL_VERIFICATION = gql`
   }
 `;
 
-export const APP_CAPABILITIES = gql`
-  query AppCapabilities {
-    appCapabilities { accountEmailEnabled }
-  }
-`;
-
-const START_DEMO = gql`
-  mutation StartDemo {
-    startDemo { token }
-  }
-`;
-
 export default function AuthPage() {
   const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [stagingCode, setStagingCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; name?: string }>({});
@@ -67,13 +65,16 @@ export default function AuthPage() {
   const location = useLocation();
   const { addToast } = useToast();
   const redirectTo = (location.state as { from?: string } | null)?.from ?? "/dashboard";
+  const { capabilities, loading: capabilitiesLoading } = useAppCapabilities();
+  const accountEmailEnabled = capabilities?.accountEmailEnabled !== false;
+  const pendingVerification = capabilities?.stagingMode && !user?.emailVerified;
 
   // Redirect authenticated users to dashboard
   useEffect(() => {
-    if (isAuthenticated && !meLoading) {
+    if (isAuthenticated && !meLoading && !capabilitiesLoading && !pendingVerification) {
       navigate(redirectTo, { replace: true });
     }
-  }, [isAuthenticated, meLoading, navigate, redirectTo]);
+  }, [isAuthenticated, meLoading, capabilitiesLoading, pendingVerification, navigate, redirectTo]);
 
   useEffect(() => {
     setFormError(null);
@@ -83,11 +84,7 @@ export default function AuthPage() {
 
   const [signUp, { loading: signUpLoading }] = useMutation(SIGN_UP);
   const [signIn, { loading: signInLoading }] = useMutation(SIGN_IN);
-  const [startDemo, { loading: demoLoading }] = useMutation<{ startDemo: { token: string } }>(START_DEMO);
-  const { data: capabilities, loading: capabilitiesLoading } = useQuery<{
-    appCapabilities: { accountEmailEnabled: boolean };
-  }>(APP_CAPABILITIES);
-  const accountEmailEnabled = capabilities?.appCapabilities.accountEmailEnabled !== false;
+  const { openDemo, loading: demoLoading, error: demoError } = useStartDemo();
   const [requestEmailVerification, { loading: verificationLoading }] = useMutation(REQUEST_EMAIL_VERIFICATION, {
     onCompleted: () => {
       addToast("success", "Verification email sent.");
@@ -97,18 +94,6 @@ export default function AuthPage() {
   });
 
   const isBusy = signUpLoading || signInLoading || verificationLoading || demoLoading;
-
-  const handleStartDemo = async () => {
-    setFormError(null);
-    try {
-      const { data } = await startDemo();
-      if (!data?.startDemo.token) throw new Error("Couldn't open the demo. Try again.");
-      login(data.startDemo.token);
-      navigate("/dashboard", { replace: true });
-    } catch (err) {
-      setFormError(normalizeError(err));
-    }
-  };
 
   const passwordStrength = useMemo(() => {
     if (!password) return 0;
@@ -174,14 +159,20 @@ export default function AuthPage() {
 
     try {
       if (mode === "signUp") {
-        const result = await signUp({ variables: { input: { email: trimmedEmail, password, ...(trimmedName ? { name: trimmedName } : {}) } } });
+        const result = await signUp({ variables: { input: {
+          email: trimmedEmail,
+          password,
+          ...(trimmedName && { name: trimmedName }),
+          ...(capabilities?.stagingMode && { stagingCode }),
+        } } });
         const newToken = result.data?.signUp?.token;
         if (!newToken) {
           throw new Error("No token returned. Please try again.");
         }
         login(newToken);
+        setStagingCode("");
         addToast("success", "Account created. Check your email to verify it.");
-        navigate(redirectTo);
+        if (!capabilities?.stagingMode) navigate(redirectTo);
         return;
       }
 
@@ -192,7 +183,7 @@ export default function AuthPage() {
       }
       login(newToken);
       addToast("success", "Signed in successfully!");
-      navigate(redirectTo);
+      if (!capabilities?.stagingMode || result.data?.signIn?.user?.emailVerified) navigate(redirectTo);
     } catch (err) {
       setFormError(normalizeError(err));
     }
@@ -211,18 +202,18 @@ export default function AuthPage() {
             <div className="card-body">
               {user ? (
                 <div className="stack auth-stack">
-                  <h2 className="auth-heading">Welcome back</h2>
+                  <h1 className="auth-heading">{pendingVerification ? "Check your email" : "Welcome back"}</h1>
                   <p className="hint auth-subtext">{user.name ?? user.email}</p>
                   {!user.emailVerified && accountEmailEnabled ? (
                     <div className="auth-notice" role="status">
-                      <p className="hint">Email verification is pending.</p>
+                      <p className="hint">Verify your email before opening your workspace. You can request a fresh link below.</p>
                       <button
                         type="button"
                         className="ghost full-width"
-                        onClick={() => requestEmailVerification()}
+                        onClick={() => { setFormError(null); void requestEmailVerification().catch(() => undefined); }}
                         disabled={isBusy}
                       >
-                        Send verification email
+                        Resend verification email
                         {verificationLoading && <Loader2 className="spin" size={16} />}
                       </button>
                     </div>
@@ -231,29 +222,32 @@ export default function AuthPage() {
                       <CheckCircle2 size={14} /> Email verified
                     </p>
                   ) : null}
+                  {formError && <p className="hint error" role="alert">{formError}</p>}
                   <button type="button" className="ghost full-width" onClick={handleSignOut}>
                     Sign out
                   </button>
                 </div>
               ) : (
                 <form className="stack" onSubmit={handleSubmit} noValidate>
-                  <h2 className="auth-heading">
+                  <h1 className="auth-heading">
                     {!accountEmailEnabled ? "Try Tablio" : mode === "signUp" ? "Create your account" : "Welcome back"}
-                  </h2>
+                  </h1>
                   <p className="hint auth-subtext">
                     {!accountEmailEnabled
                       ? "Explore a private workspace with sample bills."
                       : mode === "signUp" ? "Start splitting bills in seconds" : "Sign in to continue"}
                   </p>
 
-                  <button
+                  {capabilities?.demoEnabled && <button
                     type="button"
                     className={`${accountEmailEnabled ? "ghost" : "primary"} full-width`}
-                    onClick={handleStartDemo}
+                    onClick={() => { setFormError(null); void openDemo(); }}
                     disabled={isBusy || meLoading}
+                    aria-describedby={demoError ? "auth-demo-error" : undefined}
                   >
                     {demoLoading ? "Opening demo…" : "Try demo account"}
-                  </button>
+                  </button>}
+                  {demoError && <p id="auth-demo-error" className="field-error" role="alert">{demoError}</p>}
 
                   <div className="field">
                     <label htmlFor="email">Email</label>
@@ -306,7 +300,6 @@ export default function AuthPage() {
                         className="pw-toggle"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
-                        tabIndex={-1}
                         disabled={isBusy}
                       >
                         {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -358,12 +351,19 @@ export default function AuthPage() {
                     </div>
                   )}
 
+                  {mode === "signUp" && capabilities?.stagingMode && (
+                    <label className="field">Staging access code
+                      <input type="password" autoComplete="off" value={stagingCode}
+                        onChange={(event) => setStagingCode(event.target.value)} required maxLength={256} />
+                    </label>
+                  )}
+
                   {formError && (
                     <p className="hint error" aria-live="polite">
                       <AlertCircle size={14} /> {formError}
                     </p>
                   )}
-                  <button type="submit" className={`${accountEmailEnabled ? "primary" : "ghost"} full-width`} disabled={isBusy}>
+                  <button type="submit" className={`${accountEmailEnabled ? "primary" : "ghost"} full-width`} disabled={isBusy || capabilitiesLoading || (mode === "signUp" && capabilities?.stagingMode && !stagingCode.trim())}>
                     {buttonLabel}
                     {isBusy && <Loader2 className="spin" size={16} />}
                   </button>

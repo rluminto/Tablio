@@ -17,6 +17,15 @@ pnpm eval:receipts --check-fixtures
 
 Use `EMAIL_DELIVERY=log` for local signup and recovery tests. A Gemini key is optional for these checks. The preloaded demo receipts work without one.
 
+## Account-enabled staging
+
+Use `render.staging.yaml` and branch `codex/tablio-staging` for the separate staging service. Provision a fresh Neon database. Store its pooled URL as `DATABASE_URL` and direct URL as `DIRECT_DATABASE_URL`, both with TLS. The staging Blueprint applies migrations through the direct URL after the build and checks `/ready` before serving traffic.
+
+- Supply the approved tester email addresses in `STAGING_ALLOWED_EMAILS` as a comma-separated list. Share the Render-generated `STAGING_ACCESS_CODE` with those testers privately. Keep the signing secret stable across deploys. Staging disables demo entry and requires email verification before opening the workspace.
+- Supply `RESEND_API_KEY` and `EMAIL_FROM` in the staging service. For the first inbox smoke test, Resend's test sender can send to the Resend account email. Use a verified sending domain before adding other testers. Test delivery of verification and recovery messages from the staging URL. The [Resend test-sender guide](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain) describes this limit.
+- Add a separate staging `RECEIPT_GEMINI_API_KEY` when ready to test uploads. Use synthetic or redacted receipts for staging and verify the provider's billing and data handling before processing personal receipts. With no key, testers can split bills manually.
+- Before sharing staging, verify password reset revokes two existing sessions, workspace data persists after a fresh login, and an account outside the tester list cannot register. With a scanning key, run a synthetic upload through review, import, and settlement. The public demo uses its own service and database.
+
 ## 2. Prepare the database and hosting
 
 1. For the existing deployment, open the `tablio-demo` service in Reiner’s Render workspace. It deploys from `codex/tablio-demo-phase-1` in `rluminto/Tablio`. For a fresh installation, create a Neon database and select the repository, branch, and root `render.yaml` in Render’s **New Blueprint** flow. Review the proposed resources before applying the Blueprint. Give the service a distinct name if it will run alongside an existing deployment.

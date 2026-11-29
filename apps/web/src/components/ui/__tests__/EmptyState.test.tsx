@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { Receipt } from "lucide-react";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
 import EmptyState from "../EmptyState";
 
 describe("EmptyState", () => {

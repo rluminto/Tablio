@@ -1,16 +1,15 @@
 import { Command } from "cmdk";
-import {
-  Copy,
-  FolderOpen,
-  LayoutDashboard,
-  LogIn,
-  LucideIcon,
-  Plus,
-  Receipt,
-  Search,
-  Users,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { SquaresFourIcon as LayoutDashboard } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { SignInIcon as LogIn } from "@phosphor-icons/react/dist/csr/SignIn";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { PlusIcon as Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { UsersIcon as Users } from "@phosphor-icons/react/dist/csr/Users";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth-context";
 import { useToast } from "../ui/Toast";
@@ -19,7 +18,7 @@ interface CommandAction {
   id: string;
   label: string;
   detail: string;
-  icon: LucideIcon;
+  icon: PhosphorIcon;
   keywords: string[];
   run: () => void;
 }
@@ -37,6 +36,7 @@ export function requestNewBill() {
 
 export default function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const previousFocus = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated } = useAuth();
@@ -59,19 +59,6 @@ export default function CommandPalette() {
       window.removeEventListener(OPEN_COMMAND_EVENT, onOpen);
     };
   }, []);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setOpen(false);
-    };
-
-    window.addEventListener("keydown", onEscape, true);
-    return () => window.removeEventListener("keydown", onEscape, true);
-  }, [open]);
 
   const go = useCallback((path: string) => {
     setOpen(false);
@@ -153,43 +140,55 @@ export default function CommandPalette() {
   }, [addToast, go, isAuthenticated, location.pathname, navigate]);
 
   return (
-    <Command.Dialog
-      open={open}
-      onOpenChange={setOpen}
-      label="Command menu"
-      className="command-dialog"
-    >
-      <div className="command-input-row">
-        <Search size={18} aria-hidden="true" />
-        <Command.Input placeholder="Search actions, pages, and shortcuts..." />
-      </div>
-      <Command.List className="command-list">
-        <Command.Empty className="command-empty">No matching actions.</Command.Empty>
-        <Command.Group heading="Actions">
-          {actions.map((action) => (
-            <Command.Item
-              key={action.id}
-              value={action.label}
-              keywords={action.keywords}
-              onSelect={action.run}
-              className="command-item"
-            >
-              <span className="command-item-icon">
-                <action.icon size={16} aria-hidden="true" />
-              </span>
-              <span>
-                <strong>{action.label}</strong>
-                <small>{action.detail}</small>
-              </span>
-            </Command.Item>
-          ))}
-        </Command.Group>
-        <Command.Separator className="command-separator" />
-        <div className="command-footer">
-          <span>Enter to run</span>
-          <span>Esc to close</span>
-        </div>
-      </Command.List>
-    </Command.Dialog>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="create-bill-overlay" />
+        <Dialog.Content
+          className="command-dialog"
+          onOpenAutoFocus={() => {
+            previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            previousFocus.current?.focus();
+          }}
+        >
+          <Dialog.Title className="sr-only">Command menu</Dialog.Title>
+          <Dialog.Description className="sr-only">Find actions and jump to pages.</Dialog.Description>
+          <Command label="Search commands">
+            <div className="command-input-row">
+              <Search size={18} aria-hidden="true" />
+              <Command.Input placeholder="Search actions, pages, and shortcuts..." />
+            </div>
+            <Command.List className="command-list">
+              <Command.Empty className="command-empty">No matching actions.</Command.Empty>
+              <Command.Group aria-label="Actions">
+                {actions.map((action) => (
+                  <Command.Item
+                    key={action.id}
+                    value={action.label}
+                    keywords={action.keywords}
+                    onSelect={action.run}
+                    className="command-item"
+                  >
+                    <span className="command-item-icon">
+                      <action.icon size={16} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <strong>{action.label}</strong>
+                      <small>{action.detail}</small>
+                    </span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            </Command.List>
+            <div className="command-footer" aria-hidden="true">
+              <span>Enter to select</span>
+              <span>Esc to close</span>
+            </div>
+          </Command>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -1,27 +1,21 @@
 import { useMutation, useQuery } from "@apollo/client";
-import {
-  ArrowRight,
-  Calendar,
-  Check,
-  CheckCircle,
-  Clock,
-  CircleAlert,
-  Edit3,
-  Plus,
-  Receipt,
-  Search,
-  Sparkles,
-  Users,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { PencilSimpleIcon as Edit3 } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusIcon as Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import Button from "../components/ui/Button";
-import ConfirmDialog, { useConfirm } from "../components/ui/ConfirmDialog";
+import BillStatus from "../components/ui/BillStatus";
 import CurrencySelect from "../components/ui/CurrencySelect";
 import EmptyState from "../components/ui/EmptyState";
-import MetricCard from "../components/ui/MetricCard";
 import PageHeader from "../components/ui/PageHeader";
 import Skeleton from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
@@ -33,40 +27,23 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Bill } from "../types/bill";
 
 const BILLS_PAGE_SIZE = 24;
-const CREATE_DIALOG_FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  '[tabindex]:not([tabindex="-1"])',
-].join(",");
 
-function getDialogFocusableElements(container: HTMLElement | null) {
-  if (!container) return [];
-
-  return Array.from(container.querySelectorAll<HTMLElement>(CREATE_DIALOG_FOCUSABLE_SELECTOR)).filter(
-    (element) => element.offsetParent !== null || element === document.activeElement,
-  );
-}
+type StatusFilter = "all" | "draft" | "open" | "finalized";
 
 interface BillSummary {
   id: string;
   title: string;
   currency: string;
   status: "DRAFT" | "OPEN" | "FINALIZED";
-  roundingStrategy: string;
   createdAt: string;
-  payerParticipantId?: string | null;
-  myShareCents?: number | null;
-  participants: { id: string; displayName: string; userId?: string | null; confirmedAt?: string | null }[];
-  settlements: { id: string; fromParticipantId: string; toParticipantId: string; amountCents: number }[];
+  groupId?: string | null;
+  totalCents: number;
 }
 
 interface GroupSummary {
   id: string;
   name: string;
-  members: { id: string; displayName: string; userId: string; user: { id: string; name: string | null } }[];
+  memberCount: number;
 }
 
 interface DemoReceiptExample {
@@ -79,19 +56,33 @@ interface DemoReceiptExample {
 
 export default function DashboardPage() {
   useDocumentTitle("Dashboard");
-  const [filter, setFilter] = useState<"all" | "draft" | "open" | "finalized">("all");
+  const [filter, setFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
+  const [querySearch, setQuerySearch] = useState("");
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const [page, setPage] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const groupId = params.get("group") || undefined;
+  const status = filter === "all" ? undefined : { draft: "DRAFT", open: "OPEN", finalized: "FINALIZED" }[filter];
+
+  useEffect(() => {
+    const normalized = search.trim();
+    if (normalized === querySearch) return;
+    const timer = window.setTimeout(() => {
+      setQuerySearch(normalized);
+      setPage(0);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [querySearch, search]);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newBillTitle, setNewBillTitle] = useState("");
   const [newBillCurrency, setNewBillCurrency] = useState(DEFAULT_CURRENCY);
   const [selectedGroupId, setSelectedGroupId] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const createDialogRef = useRef<HTMLDivElement>(null);
+  const newBillButtonRef = useRef<HTMLButtonElement>(null);
   const createDialogTriggerRef = useRef<HTMLElement | null>(null);
-  const createDialogTitleId = useId();
-  const createDialogDescId = useId();
   const { addToast } = useToast();
-  const { dialogProps } = useConfirm();
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
@@ -100,8 +91,15 @@ export default function DashboardPage() {
   }>(DEMO_RECEIPT_EXAMPLES, { skip: !user?.isDemo, fetchPolicy: "cache-and-network" });
   const demoReceipts = demo?.demoReceiptExamples ?? [];
 
-  const { data, loading, error, fetchMore, refetch } = useQuery(BILLS_QUERY, {
-    variables: { limit: BILLS_PAGE_SIZE, offset: 0 },
+  const { data, loading, error, refetch } = useQuery(BILLS_QUERY, {
+    variables: {
+      limit: BILLS_PAGE_SIZE + 1,
+      offset: page * BILLS_PAGE_SIZE,
+      ...(querySearch && { search: querySearch }),
+      ...(status && { status }),
+      ...(groupId && { groupId }),
+      ...(oldestFirst && { oldestFirst }),
+    },
     fetchPolicy: "cache-and-network",
     notifyOnNetworkStatusChange: true,
   });
@@ -115,75 +113,35 @@ export default function DashboardPage() {
       setSelectedGroupId("");
       navigate(`/bill/${result.createBill.id}`);
     },
-    onError: (err) => addToast("error", err.message),
+    onError: (err) => setCreateError(err.message),
   });
 
-  const closeCreateDialog = useCallback(() => {
-    setShowCreateDialog(false);
-    window.setTimeout(() => createDialogTriggerRef.current?.focus(), 0);
-  }, []);
-
-  const handleNewBill = useCallback(() => {
+  const handleNewBill = useCallback((group = "") => {
     createDialogTriggerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setShowCreateDialog(true);
     setNewBillTitle("");
     setNewBillCurrency(DEFAULT_CURRENCY);
-    setSelectedGroupId("");
-    setTimeout(() => titleInputRef.current?.focus(), 50);
+    setSelectedGroupId(group);
+    setCreateError(null);
   }, []);
 
   useEffect(() => {
     const openCreateBill = () => handleNewBill();
     window.addEventListener("tablio:new-bill", openCreateBill);
 
-    const routeState = location.state as { openCreateBill?: boolean } | null;
+    const routeState = location.state as { openCreateBill?: boolean; groupId?: string } | null;
     if (routeState?.openCreateBill) {
-      handleNewBill();
-      navigate(location.pathname, { replace: true });
+      handleNewBill(routeState.groupId);
+      navigate(location.pathname + location.search, { replace: true });
     }
 
     return () => window.removeEventListener("tablio:new-bill", openCreateBill);
-  }, [handleNewBill, location.pathname, location.state, navigate]);
-
-  useEffect(() => {
-    if (!showCreateDialog) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !creating) {
-        closeCreateDialog();
-        return;
-      }
-
-      if (event.key === "Tab") {
-        const focusableElements = getDialogFocusableElements(createDialogRef.current);
-        if (!focusableElements.length) {
-          event.preventDefault();
-          createDialogRef.current?.focus();
-          return;
-        }
-
-        const firstElement = focusableElements[0];
-        const lastElement = focusableElements[focusableElements.length - 1];
-
-        if (event.shiftKey && document.activeElement === firstElement) {
-          event.preventDefault();
-          lastElement.focus();
-          return;
-        }
-
-        if (!event.shiftKey && document.activeElement === lastElement) {
-          event.preventDefault();
-          firstElement.focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [closeCreateDialog, creating, showCreateDialog]);
+  }, [handleNewBill, location.pathname, location.search, location.state, navigate]);
 
   const handleCreateSubmit = () => {
+    if (creating) return;
+    setCreateError(null);
     const title = newBillTitle.trim() || "Untitled Bill";
     createBill({
       variables: {
@@ -199,103 +157,22 @@ export default function DashboardPage() {
 
   const bills = (data?.bills ?? []) as BillSummary[];
   const groups = (data?.groups ?? []) as GroupSummary[];
-  const me = data?.me;
-  const [hasMoreBills, setHasMoreBills] = useState(true);
-  const [loadingMoreBills, setLoadingMoreBills] = useState(false);
-
-  useEffect(() => {
-    setHasMoreBills(bills.length >= BILLS_PAGE_SIZE && bills.length % BILLS_PAGE_SIZE === 0);
-  }, [bills.length]);
-
-  const handleLoadMoreBills = async () => {
-    if (loadingMoreBills) return;
-    setLoadingMoreBills(true);
-    try {
-      const result = await fetchMore({
-        variables: { limit: BILLS_PAGE_SIZE, offset: bills.length },
-        updateQuery: (previous, { fetchMoreResult }) => {
-          const nextBills = fetchMoreResult?.bills ?? [];
-          setHasMoreBills(nextBills.length === BILLS_PAGE_SIZE);
-          if (!nextBills.length) return previous;
-
-          const seen = new Set((previous.bills ?? []).map((bill: BillSummary) => bill.id));
-          return {
-            ...fetchMoreResult,
-            groups: previous.groups,
-            me: previous.me,
-            bills: [
-              ...(previous.bills ?? []),
-              ...nextBills.filter((bill: BillSummary) => !seen.has(bill.id)),
-            ],
-          };
-        },
-      });
-      setHasMoreBills((result.data?.bills?.length ?? 0) === BILLS_PAGE_SIZE);
-    } catch (err) {
-      addToast("error", err instanceof Error ? err.message : "Could not load more bills");
-    } finally {
-      setLoadingMoreBills(false);
-    }
-  };
-
-  const filteredBills = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    return bills.filter((bill) => {
-      if (filter === "draft" && bill.status !== "DRAFT") return false;
-      if (filter === "open" && bill.status !== "OPEN") return false;
-      if (filter === "finalized" && bill.status !== "FINALIZED") return false;
-      if (normalizedSearch && !bill.title.toLowerCase().includes(normalizedSearch)) return false;
-      return true;
-    });
-  }, [bills, filter, search]);
-
-  const stats = useMemo(() => {
-    const draft = bills.filter((b) => b.status === "DRAFT").length;
-    const open = bills.filter((b) => b.status === "OPEN").length;
-    const finalized = bills.filter((b) => b.status === "FINALIZED").length;
-    const uniqueNames = new Set(bills.flatMap((b) => b.participants.map((p) => p.displayName)));
-    return { total: bills.length, draft, open, finalized, totalParticipants: uniqueNames.size };
-  }, [bills]);
-
-  const starterSteps = useMemo(() => {
-    const billLabel = stats.total === 1 ? "1 bill" : `${stats.total} bills`;
-    const peopleLabel = stats.totalParticipants === 1 ? "1 person" : `${stats.totalParticipants} people`;
-    const settledLabel = stats.finalized === 1 ? "1 settled" : `${stats.finalized} settled`;
-
-    return [
-      {
-        icon: Receipt,
-        label: "Create",
-        detail: stats.total > 0 ? billLabel : "New bill",
-        done: stats.total > 0,
-      },
-      {
-        icon: Users,
-        label: "Assign",
-        detail: stats.totalParticipants > 0 ? peopleLabel : "People and items",
-        done: stats.totalParticipants > 0,
-      },
-      {
-        icon: CheckCircle,
-        label: "Settle",
-        detail: stats.finalized > 0 ? settledLabel : stats.open > 0 ? "Ready to review" : "Final summary",
-        done: stats.finalized > 0,
-      },
-    ];
-  }, [stats]);
+  const groupNames = new Map(groups.map((group) => [group.id, group.name]));
+  const filteredBills = bills.slice(0, BILLS_PAGE_SIZE);
+  const groupName = groupId ? groupNames.get(groupId) : undefined;
 
   const emptyState = useMemo(() => {
     const normalizedSearch = search.trim();
 
-    if (normalizedSearch) {
+    if (normalizedSearch || groupId) {
       return {
         icon: Search,
         title: "No bills match your search",
-        description: `Try another title or clear "${normalizedSearch}" to see everything again.`,
+        description: groupId && !normalizedSearch ? "Try another group or show all bills." : "Try a different title.",
         action: (
-          <Button variant="secondary" onClick={() => setSearch("")}>
+          <Button variant="secondary" onClick={() => { setSearch(""); setPage(0); if (groupId) setParams({}); }}>
             <X size={16} />
-            Clear search
+            Clear filters
           </Button>
         ),
       };
@@ -323,31 +200,26 @@ export default function DashboardPage() {
       return {
         ...copy,
         action: (
-          <div className="empty-state-actions">
-            <Button variant="secondary" onClick={() => setFilter("all")}>
+
+            <Button variant="secondary" onClick={() => { setFilter("all"); setPage(0); }}>
               Show all bills
             </Button>
-            <Button variant="primary" onClick={handleNewBill}>
-              <Plus size={16} />
-              New bill
-            </Button>
-          </div>
         ),
       };
     }
 
     return {
-      icon: Sparkles,
+      icon: Receipt,
       title: "Your first split starts here",
       description: "Create a bill, add the people at the table, then assign items and settle up cleanly.",
       action: (
-        <Button variant="primary" onClick={handleNewBill}>
-          <Sparkles size={16} />
+        <Button variant="primary" onClick={() => handleNewBill(groupId)}>
+          <Plus size={16} />
           Create your first bill
         </Button>
       ),
     };
-  }, [filter, handleNewBill, search]);
+  }, [filter, groupId, handleNewBill, search, setParams]);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -365,28 +237,14 @@ export default function DashboardPage() {
     });
   };
 
-  const getParticipantAvatars = (participants: BillSummary["participants"]) => {
-    const maxShow = 3;
-    const shown = participants.slice(0, maxShow);
-    const remaining = participants.length - maxShow;
-    
-    return { shown, remaining };
-  };
-
   return (
     <Layout>
       <div className="dashboard">
         <PageHeader
           title="Your bills"
-          description={
-            user?.isDemo
-              ? "Explore sample receipts and settlements in your private demo."
-              : me
-              ? `Welcome back, ${me.name || me.email?.split("@")[0] || "there"}. Track drafts, settle active bills, and keep group expenses moving.`
-              : "Track drafts, settle active bills, and keep group expenses moving."
-          }
+          description={user?.isDemo ? "Your private demo workspace." : undefined}
           actions={
-            <Button variant="primary" size="lg" onClick={handleNewBill} disabled={creating}>
+            <Button ref={newBillButtonRef} variant="primary" size="lg" onClick={() => handleNewBill(groupId)} disabled={creating}>
               <Plus size={18} />
               <span>{creating ? "Creating..." : "New bill"}</span>
             </Button>
@@ -429,45 +287,8 @@ export default function DashboardPage() {
               </div>
             ) : <Skeleton className="demo-receipt-skeleton" />}
           </section>
-        ) : <div className="dashboard-hero-panel">
-          <div className="dashboard-hero-copy">
-            <span className="panel-kicker">Quick start</span>
-            <h2>Turn a shared expense into a clean settlement.</h2>
-            <p>Add people, assign items, include tax and tip, then share the final payback plan.</p>
-          </div>
-          <div className="starter-path" aria-label="Split progress">
-            {starterSteps.map((step) => {
-              const StepIcon = step.icon;
-              return (
-                <div key={step.label} className={`starter-step${step.done ? " done" : ""}`}>
-                  <span className="starter-step-icon">
-                    <StepIcon size={16} aria-hidden="true" />
-                  </span>
-                  <span>
-                    <strong>{step.label}</strong>
-                    <span>{step.detail}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="dashboard-hero-actions">
-            <Button variant="secondary" onClick={handleNewBill} disabled={creating}>
-              <Plus size={18} />
-              Start a split
-            </Button>
-          </div>
-        </div>}
+        ) : null}
 
-        {!user?.isDemo && <div className="dashboard-metrics">
-          <MetricCard label="Total bills" value={stats.total} icon={Receipt} tone="info" />
-          <MetricCard label="Drafts" value={stats.draft} icon={Edit3} tone="warning" />
-          <MetricCard label="Active" value={stats.open} icon={Clock} tone="accent" />
-          <MetricCard label="Settled" value={stats.finalized} icon={CheckCircle} tone="success" />
-          <MetricCard label="People" value={stats.totalParticipants} icon={Users} />
-        </div>}
-
-        {/* Filter bar */}
         <div className="dashboard-filters">
           <div className="search-box">
             <Search size={18} />
@@ -489,56 +310,38 @@ export default function DashboardPage() {
               </button>
             )}
           </div>
-          <div className="filter-pills">
-            <button
-              type="button"
-              className={`filter-pill ${filter === "all" ? "active" : ""}`}
-              onClick={() => setFilter("all")}
-              aria-pressed={filter === "all"}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              className={`filter-pill ${filter === "draft" ? "active" : ""}`}
-              onClick={() => setFilter("draft")}
-              aria-pressed={filter === "draft"}
-            >
-              <Edit3 size={14} />
-              Drafts
-            </button>
-            <button
-              type="button"
-              className={`filter-pill ${filter === "open" ? "active" : ""}`}
-              onClick={() => setFilter("open")}
-              aria-pressed={filter === "open"}
-            >
-              <Clock size={14} />
-              Active
-            </button>
-            <button
-              type="button"
-              className={`filter-pill ${filter === "finalized" ? "active" : ""}`}
-              onClick={() => setFilter("finalized")}
-              aria-pressed={filter === "finalized"}
-            >
-              <CheckCircle size={14} />
-              Done
-            </button>
-          </div>
+          <select aria-label="Bill status" value={filter} onChange={(event) => {
+            setPage(0);
+            setFilter(event.target.value as StatusFilter);
+          }}>
+            <option value="all">All statuses</option>
+            <option value="draft">Drafts</option>
+            <option value="open">Active</option>
+            <option value="finalized">Settled</option>
+          </select>
+          <select aria-label="Group" value={groupId ?? ""} onChange={(event) => {
+            setPage(0);
+            setParams(event.target.value ? { group: event.target.value } : {});
+          }}>
+            <option value="">All groups</option>
+            {groupId && !groupName && <option value={groupId}>Selected group</option>}
+            {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>
+          <select aria-label="Sort by" value={oldestFirst ? "oldest" : "newest"} onChange={(event) => {
+            setPage(0);
+            setOldestFirst(event.target.value === "oldest");
+          }}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
         </div>
 
         {/* Bills list */}
         {loading && !bills.length && (
-          <div className="bills-grid">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="bill-card-skeleton">
-                <Skeleton className="skeleton-line w-60" />
-                <Skeleton className="skeleton-line w-40" />
-                <Skeleton className="skeleton-line w-80" />
-                <div className="skeleton-avatars">
-                  {[0, 1, 2].map((j) => <Skeleton key={j} className="skeleton-avatar" />)}
-                </div>
+          <div className="bill-ledger" role="status" aria-label="Loading bills">
+            {[0, 1, 2, 3].map((row) => (
+              <div key={row} className="bill-ledger-row bill-ledger-skeleton">
+                {[0, 1, 2, 3].map((column) => <Skeleton key={column} className="skeleton-line" />)}
               </div>
             ))}
           </div>
@@ -560,200 +363,123 @@ export default function DashboardPage() {
           />
         )}
 
-        <div className="bills-grid" aria-live="polite" aria-busy={loading}>
-          {filteredBills.map((bill) => {
-            const { shown, remaining } = getParticipantAvatars(bill.participants);
-            const isDraft = bill.status === "DRAFT";
-            const isOpen = bill.status === "OPEN";
-            const myParticipant = me ? bill.participants.find((p) => p.userId === me.id) : undefined;
-            const myShareCents = bill.myShareCents ?? null;
-            const mySettlement = myParticipant ? bill.settlements.find((s) => s.fromParticipantId === myParticipant.id) : undefined;
-            const confirmedCount = bill.participants.filter((p) => p.confirmedAt).length;
-            const isMyConfirmed = !!myParticipant?.confirmedAt;
-            // DRAFT goes to edit page; OPEN/FINALIZED go to summary page
-            const cardHref = isDraft ? `/bill/${bill.id}` : `/bill/${bill.id}/summary`;
-            
-            return (
-              <Link to={cardHref} key={bill.id} className={`bill-card-new${isDraft ? " draft" : ""}`}>
-                <div className="bill-card-header">
-                  <h3>{bill.title}</h3>
-                  <span className={`bill-status ${isDraft ? "draft" : isOpen ? "open" : "done"}`}>
-                    {isDraft ? (
-                      <><Edit3 size={12} /> Draft</>
-                    ) : isOpen ? (
-                      <><Clock size={12} /> Active</>
-                    ) : (
-                      <><CheckCircle size={12} /> Settled</>
-                    )}
-                  </span>
-                </div>
-                
-                <div className="bill-card-body">
-                  <div className="bill-meta-row">
-                    <span className="meta-item">
-                      <Calendar size={14} />
-                      {formatDate(bill.createdAt)}
-                    </span>
-                    <span className="meta-item currency">
-                      {bill.currency}
-                    </span>
-                  </div>
+        {filteredBills.length > 0 && (
+          <div className="bill-ledger" aria-live="polite" aria-busy={loading}>
+            <div className="bill-ledger-row bill-ledger-head" aria-hidden="true">
+              <span>Bill</span><span>Group</span><span>Status</span><span>Created</span><span className="bill-ledger-amount">Total</span><span />
+            </div>
+            <ul className="bill-ledger-list">
+              {filteredBills.map((bill) => {
+                const isDraft = bill.status === "DRAFT";
 
-                  {/* Personal share for open bills */}
-                  {isOpen && myShareCents !== null && myShareCents > 0 && (
-                    <div className="my-share-row">
-                      <span className="my-share-label">Your share</span>
-                      <span className="my-share-amount">{formatCurrency(mySettlement ? mySettlement.amountCents : myShareCents, bill.currency)}</span>
-                    </div>
-                  )}
-                  
-                  <div className="bill-participants-row">
-                    <div className="avatar-stack">
-                      {shown.map((p) => (
-                        <div key={p.id} className={`mini-avatar ${p.confirmedAt ? "confirmed" : ""}`} title={`${p.displayName}${p.confirmedAt ? " ✓" : ""}`}>
-                          {p.confirmedAt ? <Check size={10} /> : p.displayName.charAt(0).toUpperCase()}
-                        </div>
-                      ))}
-                      {remaining > 0 && (
-                        <div className="mini-avatar more">+{remaining}</div>
-                      )}
-                    </div>
-                    <span className="participant-count">
-                      {bill.participants.length} {bill.participants.length === 1 ? "person" : "people"}
-                      {isOpen && confirmedCount > 0 && ` · ${confirmedCount} done`}
-                    </span>
-                  </div>
-                </div>
-                
-                <div className="bill-card-footer">
-                  {isDraft ? (
-                    <span className="view-details draft-cta">
-                      Continue filling in <ArrowRight size={14} />
-                    </span>
-                  ) : isOpen ? (
-                    isMyConfirmed ? (
-                      <span className="confirmed-badge">
-                        <CheckCircle size={14} /> You're done
+                return (
+                  <li key={bill.id}>
+                    <Link to={isDraft ? "/bill/" + bill.id : "/bill/" + bill.id + "/summary"} className="bill-ledger-row">
+                      <span className="bill-ledger-name">
+                        <strong>{bill.title}</strong>
                       </span>
-                    ) : myShareCents !== null && myShareCents > 0 ? (
-                      <span className="view-details pending">
-                        Review your share <ArrowRight size={14} />
-                      </span>
-                    ) : (
-                      <span className="view-details">
-                        View summary <ArrowRight size={14} />
-                      </span>
-                    )
-                  ) : (
-                    <span className="view-details">
-                      View details <ArrowRight size={14} />
-                    </span>
-                  )}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-
-        {!search && filter === "all" && bills.length > 0 && hasMoreBills && (
-          <div className="load-more-row">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleLoadMoreBills}
-              disabled={loadingMoreBills}
-            >
-              {loadingMoreBills ? "Loading..." : "Load more bills"}
-            </Button>
+                      <span className="bill-ledger-group">{(bill.groupId && groupNames.get(bill.groupId)) ?? "—"}</span>
+                      <BillStatus status={bill.status} />
+                      <time className="bill-ledger-date" dateTime={bill.createdAt}>{formatDate(bill.createdAt)}</time>
+                      <span className="bill-ledger-amount amount">{formatCurrency(bill.totalCents, bill.currency)}</span>
+                      <ArrowRight size={16} className="bill-ledger-arrow" aria-hidden="true" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
+        )}
+
+        {(page > 0 || bills.length > BILLS_PAGE_SIZE) && (
+          <nav className="list-pagination" aria-label="Bills pages">
+            <Button onClick={() => { setPage(page - 1); window.scrollTo(0, 0); }} disabled={page === 0 || loading}>Previous</Button>
+            <span aria-live="polite">Page {page + 1}</span>
+            <Button onClick={() => { setPage(page + 1); window.scrollTo(0, 0); }} disabled={bills.length <= BILLS_PAGE_SIZE || loading}>Next</Button>
+          </nav>
         )}
       </div>
 
-      {/* Create Bill Dialog */}
-      {showCreateDialog && (
-        <div className="create-bill-overlay" onClick={() => !creating && closeCreateDialog()}>
-          <div
-            ref={createDialogRef}
+      <Dialog.Root open={showCreateDialog} onOpenChange={(open) => {
+        if (!creating) setShowCreateDialog(open);
+      }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="create-bill-overlay" />
+          <Dialog.Content
             className="create-bill-dialog"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={createDialogTitleId}
-            aria-describedby={createDialogDescId}
-            tabIndex={-1}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              titleInputRef.current?.focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const trigger = createDialogTriggerRef.current;
+              (trigger && trigger.isConnected && trigger !== document.body ? trigger : newBillButtonRef.current)?.focus();
+            }}
           >
-            <div className="create-bill-header">
-              <h2 id={createDialogTitleId}>New Bill</h2>
-              <button
-                type="button"
-                className="ghost tiny"
-                onClick={closeCreateDialog}
-                aria-label="Close"
-                disabled={creating}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="create-bill-body">
-              <p id={createDialogDescId} className="sr-only">
-                Create a bill with an optional group. The title can be changed later.
-              </p>
-              <label className="create-bill-field">
-                <span>Title</span>
-                <input
-                  ref={titleInputRef}
-                  type="text"
-                  value={newBillTitle}
-                  onChange={(e) => setNewBillTitle(e.target.value.slice(0, 80))}
-                  placeholder="e.g. Dinner at Luigi's"
-                  onKeyDown={(e) => !creating && e.key === "Enter" && handleCreateSubmit()}
-                  maxLength={80}
-                  disabled={creating}
-                />
-                {newBillTitle.length > 0 && (
-                  <span className="char-count">{newBillTitle.length}/80</span>
-                )}
-              </label>
-              <CurrencySelect
-                value={newBillCurrency}
-                onChange={setNewBillCurrency}
-                disabled={creating}
-              />
-              <label className="create-bill-field">
-                <span>Group <span className="field-optional">(optional)</span></span>
-                <select
-                  value={selectedGroupId}
-                  onChange={(e) => setSelectedGroupId(e.target.value)}
+            <form onSubmit={(event) => { event.preventDefault(); handleCreateSubmit(); }}>
+              <div className="create-bill-header">
+                <Dialog.Title>New Bill</Dialog.Title>
+                <Dialog.Close
+                  type="button"
+                  className="ghost tiny"
+                  aria-label="Close"
                   disabled={creating}
                 >
-                  <option value="">No group — add people manually</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({g.members.length} {g.members.length === 1 ? "person" : "people"})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedGroupId && (
-                <div className="create-bill-group-preview">
-                  <Users size={14} />
-                  <span>
-                    {groups.find((g) => g.id === selectedGroupId)?.members.map((m) => m.displayName || m.user.name).join(", ")}
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="create-bill-footer">
-              <button type="button" className="ghost" onClick={closeCreateDialog} disabled={creating}>Cancel</button>
-              <button type="button" className="accent" onClick={handleCreateSubmit} disabled={creating}>
-                {creating ? "Creating..." : "Create Bill"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ConfirmDialog {...dialogProps} />
+                  <X size={18} aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+              <div className="create-bill-body">
+                <Dialog.Description className="hint">
+                  Create a bill with an optional group. The title can be changed later.
+                </Dialog.Description>
+                <label className="create-bill-field">
+                  <span>Title</span>
+                  <input
+                    ref={titleInputRef}
+                    type="text"
+                    value={newBillTitle}
+                    onChange={(e) => setNewBillTitle(e.target.value.slice(0, 80))}
+                    placeholder="e.g. Dinner at Luigi's"
+                    maxLength={80}
+                    disabled={creating}
+                  />
+                  {newBillTitle.length > 0 && (
+                    <span className="char-count">{newBillTitle.length}/80</span>
+                  )}
+                </label>
+                <CurrencySelect
+                  value={newBillCurrency}
+                  onChange={setNewBillCurrency}
+                  disabled={creating}
+                />
+                <label className="create-bill-field">
+                  <span>Group <span className="field-optional">(optional)</span></span>
+                  <select
+                    value={selectedGroupId}
+                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                    disabled={creating}
+                  >
+                    <option value="">No group — add people manually</option>
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.memberCount} {g.memberCount === 1 ? "person" : "people"})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {createError && <p className="field-error create-bill-error" role="alert">{createError}</p>}
+              <div className="create-bill-footer">
+                <Dialog.Close className="ghost" disabled={creating}>Cancel</Dialog.Close>
+                <button type="submit" className="accent" disabled={creating}>
+                  {creating ? "Creating..." : "Create Bill"}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </Layout>
   );
 }

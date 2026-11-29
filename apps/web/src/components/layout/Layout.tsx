@@ -1,13 +1,10 @@
-import {
-  FolderOpen,
-  Home,
-  LayoutDashboard,
-  LogOut,
-  Plus,
-  Receipt,
-  Search,
-  Users,
-} from "lucide-react";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { SquaresFourIcon as LayoutDashboard } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { SignOutIcon as LogOut } from "@phosphor-icons/react/dist/csr/SignOut";
+import { PlusIcon as Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { UsersIcon as Users } from "@phosphor-icons/react/dist/csr/Users";
 import { ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { openCommandPalette, requestNewBill } from "../app/CommandPalette";
@@ -28,7 +25,6 @@ const appNavItems = [
 ];
 
 const publicNavItems = [
-  { to: "/", icon: Home, label: "Home" },
   { to: "/auth", icon: Users, label: "Sign in" },
 ];
 
@@ -38,7 +34,8 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
   const { isAuthenticated, logout, user } = useAuth();
   const showAppShell = isAuthenticated && !minimal;
   const navItems = showAppShell ? appNavItems : publicNavItems;
-  const showTopbarNewBill = isAuthenticated && location.pathname !== "/dashboard";
+  const hasPageActions = location.pathname === "/dashboard" || location.pathname === "/groups";
+  const showTopbarNewBill = isAuthenticated && !hasPageActions;
 
   const handleLogout = () => {
     logout();
@@ -76,7 +73,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
 
           <button type="button" className="command-trigger" onClick={openCommandPalette}>
             <Search size={16} aria-hidden="true" />
-            <span>Search or jump</span>
+            <span>Jump to</span>
             <kbd>Ctrl K</kbd>
           </button>
 
@@ -88,8 +85,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
                 end={item.to === "/"}
                 className={({ isActive }) => cn("app-nav-link", isActive && "active")}
               >
-                <item.icon size={18} aria-hidden="true" />
-                <span>{item.label}</span>
+                {({ isActive }) => <><item.icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" /><span>{item.label}</span></>}
               </NavLink>
             ))}
           </nav>
@@ -113,7 +109,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
       )}
 
       <div className="app-stage">
-        <header className="app-topbar">
+        <header className={cn("app-topbar", showAppShell && hasPageActions && "app-topbar-with-page-actions")}>
           <Link to={isAuthenticated ? "/dashboard" : "/"} className="app-brand app-brand-compact">
             <span className="app-brand-mark">
               <Receipt size={18} aria-hidden="true" />
@@ -130,7 +126,6 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
                   end={item.to === "/"}
                   className={({ isActive }) => cn("public-nav-link", isActive && "active")}
                 >
-                  <item.icon size={16} aria-hidden="true" />
                   <span>{item.label}</span>
                 </NavLink>
               ))}
@@ -138,7 +133,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
           )}
 
           {showAppShell && (
-            <button type="button" className="topbar-command" aria-label="Search" onClick={openCommandPalette}>
+            <button type="button" className="topbar-command" aria-label="Open command menu" onClick={openCommandPalette}>
               <Search size={16} aria-hidden="true" />
               <span>Search</span>
               <kbd>Ctrl K</kbd>
@@ -146,6 +141,10 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
           )}
 
           <div className="topbar-actions">
+            {showAppShell && <details className="mobile-account">
+              <summary className="session-avatar" aria-label="Account menu">{getInitial(user?.name ?? user?.email)}</summary>
+              <div><button type="button" className="ghost" onClick={handleLogout}><LogOut size={16} aria-hidden="true" /> Log out</button></div>
+            </details>}
             {showTopbarNewBill && (
               <button type="button" className="topbar-primary" aria-label="New bill" onClick={handleNewBill}>
                 <Plus size={16} aria-hidden="true" />
@@ -167,7 +166,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
 
         {!showAppShell && (
           <footer className="public-footer">
-            <p>&copy; {new Date().getFullYear()} Tablio. Split bills, not friendships.</p>
+            <p>&copy; {new Date().getFullYear()} Tablio</p>
           </footer>
         )}
       </div>
@@ -181,8 +180,7 @@ export default function Layout({ children, title, subtitle, minimal = false }: L
               end={item.to === "/"}
               className={({ isActive }) => cn("mobile-bottom-link", isActive && "active")}
             >
-              <item.icon size={18} aria-hidden="true" />
-              <span>{item.label}</span>
+              {({ isActive }) => <><item.icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" /><span>{item.label}</span></>}
             </NavLink>
           ))}
           <button type="button" className="mobile-bottom-link" onClick={handleNewBill}>

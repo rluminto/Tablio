@@ -1,5 +1,9 @@
 const TOKEN_KEY = "tablio.token";
 
+export function isAuthStorageKey(key: string | null) {
+  return key === TOKEN_KEY || key === null;
+}
+
 export function getAuthToken() {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem(TOKEN_KEY);

@@ -1,6 +1,7 @@
 import { gql, useApolloClient, useQuery } from "@apollo/client";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { getAuthToken, setAuthToken, clearAuthToken } from "./auth";
+import { getAuthToken, setAuthToken, clearAuthToken, isAuthStorageKey } from "./auth";
+import { useRefetchOnFocus } from "./useRefetchOnFocus";
 
 export const ME_QUERY = gql`
   query Me {
@@ -28,7 +29,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (token: string) => void;
   logout: () => void;
-  refetchUser: () => void;
+  refetchUser: () => Promise<unknown>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -44,13 +45,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const user = hasToken ? data?.me ?? null : null;
   const isCheckingSession = hasToken && (loading || (!data && !error));
+  const refetchUser = useCallback(() => refetch(), [refetch]);
+  useRefetchOnFocus(refetchUser, hasToken);
 
   useEffect(() => {
     if (hasToken && !loading && data?.me === null) {
       clearAuthToken();
       setHasToken(false);
+      void apolloClient.clearStore().catch(() => undefined);
     }
-  }, [hasToken, loading, data]);
+  }, [hasToken, loading, data, apolloClient]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea === window.localStorage && isAuthStorageKey(event.key)) {
+        // Reload disposes the old account's queries and cache together.
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const login = useCallback(
     (token: string) => {
@@ -74,9 +89,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: !!user,
       login,
       logout,
-      refetchUser: () => refetch(),
+      refetchUser,
     }),
-    [user, isCheckingSession, login, logout, refetch],
+    [user, isCheckingSession, login, logout, refetchUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

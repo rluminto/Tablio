@@ -1,13 +1,14 @@
 import { ApolloError, useMutation, useQuery } from "@apollo/client";
-import { ScanLine } from "lucide-react";
+import { ScanIcon as ScanLine } from "@phosphor-icons/react/dist/csr/Scan";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { maxReceiptBytes, receiptMimeTypes, type ReceiptDraft } from "@tablio/shared";
 import { APPLY_RECEIPT, RECEIPT_REVIEW } from "../../graphql/receipt";
-import { getAuthToken } from "../../lib/auth";
+import { clearAuthToken, getAuthToken } from "../../lib/auth";
 import { env } from "../../lib/env";
 import Button from "../ui/Button";
 import ReceiptReviewEditor from "./ReceiptReviewEditor";
+import { useAppCapabilities } from "../../lib/useAppCapabilities";
 
 interface Result {
   receiptReview: {
@@ -31,9 +32,10 @@ interface Props {
   onBillChanged: () => Promise<unknown>;
   onViewSummary: () => void;
   canViewSummary: boolean;
+  onReviewingChange: (reviewing: boolean) => void;
 }
 
-export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillChanged, onViewSummary, canViewSummary }: Props) {
+export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillChanged, onViewSummary, canViewSummary, onReviewingChange }: Props) {
   const { hash } = useLocation();
   const panel = useRef<HTMLElement>(null);
   const importedStatus = useRef<HTMLParagraphElement>(null);
@@ -41,6 +43,7 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
   const [preview, setPreview] = useState("");
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [pausedReview, setPausedReview] = useState<string | null>(null);
   const { data, error, refetch, startPolling, stopPolling } = useQuery<Result>(RECEIPT_REVIEW, {
     variables: { billId },
     fetchPolicy: "cache-and-network",
@@ -54,12 +57,23 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
   const demoExample = scan?.isDemoExample === true;
   const showScanner = Boolean(review && review.mode !== "DISABLED" && !demoExample);
   const upload = showScanner && review?.mode === "UPLOAD";
+  const { capabilities } = useAppCapabilities(!upload);
   const visible = Boolean(error || scan || showScanner);
+  const hasDraft = Boolean(scan?.draft && !scan.appliedAt && !scanning);
+  const reviewing = hasDraft && pausedReview !== scan?.id;
+
+  useEffect(() => {
+    onReviewingChange(reviewing);
+    return () => onReviewingChange(false);
+  }, [reviewing, onReviewingChange]);
 
   useEffect(() => {
     if (hash !== "#receipt" || !visible || !panel.current) return;
     panel.current.focus({ preventScroll: true });
-    panel.current.scrollIntoView({ block: "start" });
+    const { top } = panel.current.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight / 2) {
+      panel.current.scrollIntoView({ block: "start" });
+    }
   }, [hash, visible]);
 
   useEffect(() => {
@@ -104,6 +118,11 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
         headers: { Authorization: `Bearer ${token}`, ...(picked ? { "Content-Type": picked.type } : {}) },
         body: picked,
       });
+      if (response.status === 401 && token === getAuthToken()) {
+        clearAuthToken();
+        window.location.assign("/auth");
+        return;
+      }
       if (!response.ok) {
         const failure: { message?: string } = await response.json().catch(() => ({}));
         setMessage(failure.message ?? "The scan couldn’t start. Try again.");
@@ -144,11 +163,11 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
   const disabled = scanning || processing || applying;
   const showFailure = scan?.status === "FAILED" && !scanning && !message;
   return (
-    <section className="receipt-panel stack" id="receipt" ref={panel} tabIndex={-1} aria-labelledby="receipt-panel-title">
+    <section className={reviewing ? "receipt-panel stack is-reviewing" : "receipt-panel stack"} id="receipt" ref={panel} tabIndex={-1} aria-labelledby="receipt-panel-title">
       <div className="receipt-actions">
         <div className="receipt-title">
           <ScanLine size={17} aria-hidden="true" />
-          <h3 id="receipt-panel-title">{demoExample ? "Preloaded receipt" : "Scan a receipt"}</h3>
+          <h2 id="receipt-panel-title">{demoExample ? "Preloaded receipt" : reviewing ? "Review receipt" : "Scan a receipt"}</h2>
         </div>
         {error && (
           <>
@@ -156,7 +175,7 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
             <Button size="sm" onClick={refresh}>Retry</Button>
           </>
         )}
-        {upload && (
+        {upload && !reviewing && (
           <label className="field">
             Receipt image
             <input type="file" accept={receiptMimeTypes.join(",")} disabled={disabled} onChange={(event) => {
@@ -173,16 +192,19 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
             }} />
           </label>
         )}
-        {showScanner && (
+        {showScanner && !reviewing && (
           <Button size="sm" onClick={scanImage} disabled={disabled || (upload ? !file : currency !== "USD")}>
             {scanning || processing ? "Scanning…" : upload ? "Scan image" : "Scan sample receipt"}
           </Button>
         )}
       </div>
-      {showScanner && review?.mode === "SAMPLE" && (
+      {showScanner && !reviewing && review?.mode === "SAMPLE" && (
         <p className="hint">{currency === "USD" ? "The demo scans a bundled receipt from Juniper Table." : "The sample receipt requires a USD bill."}</p>
       )}
-      {upload && <p className="hint">JPEG, PNG, or WebP up to 2 MB. Google Gemini processes the image for extraction.</p>}
+      {upload && !reviewing && <p className="hint">
+        JPEG, PNG, or WebP up to 2 MB. Google Gemini processes the image. Tablio saves the extracted details without keeping the original image.
+        {capabilities?.stagingMode && " Use a synthetic or redacted receipt in staging."}
+      </p>}
       {preview && <img className="receipt-preview" src={preview} alt="Selected receipt" />}
       {(scanning || processing) && <p className="hint" role="status">Reading items and checking totals…</p>}
       {message && <p className="hint error" role="alert">{message}</p>}
@@ -195,15 +217,23 @@ export default function ReceiptPanel({ billId, billUpdatedAt, currency, onBillCh
           {demoExample && canViewSummary && <Button variant="primary" onClick={onViewSummary}>See who pays whom</Button>}
         </div>
       )}
-      {scan?.draft && !scan.appliedAt && !scanning && (
-        <ReceiptReviewEditor
+      {hasDraft && scan?.draft && (
+        <>
+        <div hidden={!reviewing}>
+          <ReceiptReviewEditor
           key={scan.id}
           initial={scan.draft}
           billCurrency={currency}
           modelNeedsReview={scan.modelNeedsReview}
           applying={applying}
           onApply={addReceipt}
-        />
+          />
+        </div>
+        <Button size="sm" variant="quiet" disabled={applying} onClick={() => {
+          setPausedReview(reviewing ? scan.id : null);
+          panel.current?.focus();
+        }}>{reviewing ? "Back to bill" : "Resume receipt review"}</Button>
+        </>
       )}
     </section>
   );

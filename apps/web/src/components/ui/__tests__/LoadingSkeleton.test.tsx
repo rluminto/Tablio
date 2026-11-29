@@ -1,31 +1,31 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import LoadingSpinner from "../LoadingSpinner";
+import LoadingSkeleton from "../LoadingSkeleton";
 
-describe("LoadingSpinner", () => {
+describe("LoadingSkeleton", () => {
   it("renders with default message", () => {
-    render(<LoadingSpinner />);
+    render(<LoadingSkeleton />);
     expect(screen.getByRole("status")).toBeInTheDocument();
     expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
   it("renders custom message", () => {
-    render(<LoadingSpinner message="Fetching data..." />);
+    render(<LoadingSkeleton message="Fetching data..." />);
     expect(screen.getByText("Fetching data...")).toBeInTheDocument();
   });
 
   it("wraps in fullpage container when fullPage is true", () => {
-    const { container } = render(<LoadingSpinner fullPage />);
+    const { container } = render(<LoadingSkeleton fullPage />);
     expect(container.querySelector(".loading-fullpage")).toBeInTheDocument();
   });
 
   it("does not wrap in fullpage container by default", () => {
-    const { container } = render(<LoadingSpinner />);
+    const { container } = render(<LoadingSkeleton />);
     expect(container.querySelector(".loading-fullpage")).not.toBeInTheDocument();
   });
 
   it("has accessible role=status and aria-live=polite", () => {
-    render(<LoadingSpinner />);
+    render(<LoadingSkeleton />);
     const el = screen.getByRole("status");
     expect(el).toHaveAttribute("aria-live", "polite");
   });

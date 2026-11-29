@@ -59,7 +59,7 @@ export async function handleReceiptScan(req: IncomingMessage, res: ServerRespons
     const url = new URL(req.url ?? "", "http://localhost");
     const billId = url.searchParams.get("billId") ?? "";
     if (!/^[\w-]{1,100}$/.test(billId)) throw new UploadError("Select a bill.", 400);
-    const ctx = createContextForAuthorization(req.headers.authorization ?? "");
+    const ctx = await createContextForAuthorization(req.headers.authorization ?? "");
     const { bill } = await requireBillOpen(billId, ctx);
     if (!env.RECEIPT_GEMINI_API_KEY) throw new UploadError("Receipt scanning is unavailable.", 503);
 

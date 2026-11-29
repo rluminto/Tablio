@@ -1,6 +1,12 @@
 import { useMutation } from "@apollo/client";
 import { distributeProportional } from "@tablio/shared";
-import { ChevronDown, ChevronUp, Edit2, Loader2, Package, Trash2, Users } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretUpIcon as ChevronUp } from "@phosphor-icons/react/dist/csr/CaretUp";
+import { PencilSimpleIcon as Edit2 } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { SpinnerGapIcon as Loader2 } from "@phosphor-icons/react/dist/csr/SpinnerGap";
+import { PackageIcon as Package } from "@phosphor-icons/react/dist/csr/Package";
+import { TrashIcon as Trash2 } from "@phosphor-icons/react/dist/csr/Trash";
+import { UsersIcon as Users } from "@phosphor-icons/react/dist/csr/Users";
 import { useEffect, useMemo, useState } from "react";
 import { DELETE_ITEM, SET_ITEM_PARTICIPANTS, UPDATE_ITEM } from "../../graphql/bill";
 import { formatCurrency, parseMoneyCents } from "../../lib/currency";

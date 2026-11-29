@@ -1,141 +1,70 @@
-import { useMutation, useQuery } from "@apollo/client";
-import {
-  ArrowRight,
-  DollarSign,
-  Receipt,
-  Users,
-  Zap,
-} from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { Link } from "react-router-dom";
+import sharedTable from "../assets/shared-table.webp";
 import Layout from "../components/layout/Layout";
-import CurrencySelect from "../components/ui/CurrencySelect";
-import { useToast } from "../components/ui/Toast";
-import { CREATE_BILL, HEALTH_QUERY } from "../graphql/bill";
-import { useAuth } from "../lib/auth-context";
-import { DEFAULT_CURRENCY } from "../lib/currency";
+import Button from "../components/ui/Button";
+import { formatCurrency } from "../lib/currency";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { Bill } from "../types/bill";
+import { useStartDemo } from "../lib/useStartDemo";
+import { useAppCapabilities } from "../lib/useAppCapabilities";
+
+// Matches the Dinner at Juniper bill in the demo workspace.
+const exampleItems = [
+  { name: "Margherita pizza", quantity: 2, amount: 3600 },
+  { name: "Roasted spring vegetables", quantity: 1, amount: 1400 },
+  { name: "Sparkling lemonade", quantity: 2, amount: 1200 },
+];
+const exampleCharges = [{ name: "Tax", amount: 525 }, { name: "Tip", amount: 1200 }];
+const exampleTotal = [...exampleItems, ...exampleCharges].reduce((total, row) => total + row.amount, 0);
 
 export default function LandingPage() {
   useDocumentTitle("Tablio");
-  const [title, setTitle] = useState("");
-  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
-  const navigate = useNavigate();
-  const { addToast } = useToast();
-  const { isAuthenticated } = useAuth();
-
-  const { data: healthData } = useQuery(HEALTH_QUERY, {
-    fetchPolicy: "cache-first",
-  });
-
-  const [createBill, { loading: createLoading }] = useMutation<{ createBill: Bill }>(CREATE_BILL, {
-    onCompleted: (result) => {
-      addToast("success", `Bill created! Let's add people.`);
-      navigate(`/bill/${result.createBill.id}`);
-    },
-    onError: (err) => addToast("error", err.message),
-  });
-
-  const handleCreate = () => {
-    if (!isAuthenticated) {
-      addToast("info", "Sign in to save and split your bill.");
-      navigate("/auth");
-      return;
-    }
-
-    const billTitle = title.trim() || "Untitled Bill";
-    createBill({
-      variables: {
-        input: {
-          title: billTitle,
-          currency,
-          roundingStrategy: "CENT",
-        },
-      },
-    });
-  };
-
-  const isOnline = healthData?.health?.ok;
+  const demo = useStartDemo();
+  const { capabilities, loading } = useAppCapabilities();
 
   return (
     <Layout minimal>
       <div className="landing">
-        {/* Hero */}
-        <section className="landing-hero">
-          <h1 className="hero-title">
-            Split bills,<br /><span className="accent">not friendships.</span>
-          </h1>
-          <p className="hero-subtitle">
-            Add items, assign shares, and settle up — everyone sees exactly what they owe.
-          </p>
-
-          <div className="quick-create">
-            <div className="quick-create-input">
-              <Receipt size={20} className="input-icon" />
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="What are you splitting?"
-                onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-                aria-label="Bill title"
-              />
-            </div>
-            <button
-              type="button"
-              className="quick-create-btn"
-              onClick={handleCreate}
-              disabled={createLoading}
-            >
-              {createLoading ? "Creating..." : (<>Get started <ArrowRight size={18} /></>)}
-            </button>
-            <div className="quick-create-options">
-              <CurrencySelect
-                value={currency}
-                onChange={setCurrency}
-                compact
-                ariaLabel="Bill currency"
-              />
-            </div>
+        <section className="landing-hero" aria-labelledby="landing-title">
+          <div className="landing-copy">
+            <h1 id="landing-title">Split bills.<br />Stay for dessert.</h1>
+            <p>Split shared expenses by item, include tax and tip, and see exactly who owes whom.</p>
+            {capabilities?.demoEnabled ? <Button variant="primary" size="lg" className="landing-cta" onClick={demo.openDemo}
+              disabled={demo.loading} aria-describedby={demo.error ? "landing-demo-error" : undefined}>
+              {demo.loading ? "Opening demo…" : "Try the demo"}
+              <ArrowRightIcon size={18} aria-hidden="true" />
+            </Button> : !loading && <Link className="ui-button ui-button-primary ui-button-lg landing-cta" to="/auth">
+              Sign in <ArrowRightIcon size={18} aria-hidden="true" />
+            </Link>}
+            {demo.error && <p id="landing-demo-error" className="field-error" role="alert">{demo.error}</p>}
           </div>
 
-          <p className="hero-hint">
-            Already have bills? <Link to="/dashboard">Go to dashboard</Link>
-          </p>
-        </section>
+          <figure className="landing-receipt" aria-labelledby="sample-receipt-title">
+            <figcaption>
+              <h2 id="sample-receipt-title">Dinner at Juniper</h2>
+              <p>Sample bill · 3 people</p>
+            </figcaption>
+            <dl className="receipt-preview-lines">
+              {exampleItems.map(({ name, quantity, amount }) => (
+                <div key={name} className="receipt-preview-item">
+                  <dt><span className="receipt-quantity">{quantity}×</span>{name}</dt>
+                  <dd>{formatCurrency(amount, "USD")}</dd>
+                </div>
+              ))}
+            </dl>
+            <dl className="receipt-preview-charges">
+              {exampleCharges.map(({ name, amount }) => (
+                <div key={name}><dt>{name}</dt><dd>{formatCurrency(amount, "USD")}</dd></div>
+              ))}
+              <div className="receipt-preview-total"><dt>Total</dt><dd>{formatCurrency(exampleTotal, "USD")}</dd></div>
+            </dl>
+          </figure>
 
-        {/* Features */}
-        <section className="features-section">
-          <div className="features-grid">
-            <div className="feature-card">
-              <div className="feature-icon"><Receipt size={22} /></div>
-              <h3>Fast bill setup</h3>
-              <p>Name the bill, add people, and enter items in a clean guided flow.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon"><Zap size={22} /></div>
-              <h3>Smart adjustments</h3>
-              <p>Tax, tip, and discounts split proportionally.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon"><Users size={22} /></div>
-              <h3>Custom splits</h3>
-              <p>Equal shares or weighted — you decide who had what.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon"><DollarSign size={22} /></div>
-              <h3>Multi-currency</h3>
-              <p>Choose USD, EUR, GBP, CAD, AUD, or JPY before you start.</p>
-            </div>
+          <div className="landing-photograph">
+            <img src={sharedTable} alt="Pizza, spring vegetables, and lemonade on a shared dinner table"
+              width="1122" height="1402" />
           </div>
         </section>
-
-        {/* Status */}
-        <div className="landing-status">
-          <span className={`status-dot ${isOnline ? "online" : ""}`} />
-          <span>{isOnline ? "Online" : "Connecting..."}</span>
-        </div>
       </div>
     </Layout>
   );

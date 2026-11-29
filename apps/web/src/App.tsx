@@ -5,7 +5,7 @@ import { ToastProvider } from "./components/ui/Toast";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./lib/auth-context";
 import { useAuth } from "./lib/auth-context";
-import LoadingSpinner from "./components/ui/LoadingSpinner";
+import LoadingSkeleton from "./components/ui/LoadingSkeleton";
 import AuthPage from "./pages/AuthPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import LandingPage from "./pages/LandingPage";
@@ -22,13 +22,13 @@ const BillSummaryPage = lazy(() => import("./pages/BillSummaryPage"));
 /** Sends authenticated users straight to their dashboard; new visitors see the landing page. */
 function RootRedirect() {
   const { isAuthenticated, loading } = useAuth();
-  if (loading) return <LoadingSpinner fullPage message="Loading..." />;
+  if (loading) return <LoadingSkeleton fullPage message="Loading..." />;
   if (isAuthenticated) return <Navigate to="/dashboard" replace />;
   return <LandingPage />;
 }
 
 function RouteFallback() {
-  return <LoadingSpinner fullPage message="Loading..." />;
+  return <LoadingSkeleton fullPage message="Loading..." />;
 }
 
 function LazyPage({ children }: { children: ReactNode }) {

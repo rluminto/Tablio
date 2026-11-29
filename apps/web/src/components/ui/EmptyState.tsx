@@ -1,8 +1,8 @@
-import { LucideIcon } from "lucide-react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { ReactNode } from "react";
 
 interface EmptyStateProps {
-  icon: LucideIcon;
+  icon: PhosphorIcon;
   title: string;
   description?: string;
   action?: ReactNode;

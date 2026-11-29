@@ -1,41 +1,20 @@
 import { gql } from "@apollo/client";
 
 export const BILLS_QUERY = gql`
-  query Bills($limit: Int, $offset: Int) {
-    bills(limit: $limit, offset: $offset) {
+  query Bills($limit: Int, $offset: Int, $search: String, $status: BillStatus, $groupId: ID, $oldestFirst: Boolean) {
+    bills(limit: $limit, offset: $offset, search: $search, status: $status, groupId: $groupId, oldestFirst: $oldestFirst) {
       id
       title
       currency
       status
-      roundingStrategy
       createdAt
-      payerParticipantId
-      myShareCents
-      participants {
-        id
-        displayName
-        userId
-        confirmedAt
-      }
-      settlements {
-        id
-        fromParticipantId
-        toParticipantId
-        amountCents
-      }
+      groupId
+      totalCents
     }
     groups {
       id
       name
-      members {
-        id
-        displayName
-        userId
-        user {
-          id
-          name
-        }
-      }
+      memberCount
     }
     me {
       id

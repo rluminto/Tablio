@@ -12,6 +12,8 @@ export const schema = createSchema<Context>({
       health: (): { ok: boolean; now: Date } => ({ ok: true, now: new Date() }),
       appCapabilities: (_parent: unknown, _args: unknown, ctx: Context) => ({
         accountEmailEnabled: ctx.env.EMAIL_DELIVERY !== "disabled",
+        stagingMode: ctx.env.STAGING_MODE,
+        demoEnabled: ctx.env.DEMO_ENABLED,
       }),
       ...resolvers.Query,
     },

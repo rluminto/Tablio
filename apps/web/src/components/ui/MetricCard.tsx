@@ -1,11 +1,11 @@
-import { LucideIcon } from "lucide-react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
 interface MetricCardProps {
   label: string;
   value: ReactNode;
-  icon?: LucideIcon;
+  icon?: PhosphorIcon;
   tone?: "neutral" | "accent" | "success" | "warning" | "info";
   detail?: ReactNode;
 }

@@ -36,4 +36,14 @@ describe("startup configuration", () => {
     expect(() => parseEnv({ ...production, APP_BASE_URL: "http://tablio.example" })).toThrow("APP_BASE_URL");
     expect(() => parseEnv({ ...production, ERROR_WEBHOOK_URL: "http://tools.example/events" })).toThrow("ERROR_WEBHOOK_URL");
   });
+
+  it("requires a tester list, access code, and delivery configuration in staging", () => {
+    const staging = { ...production, STAGING_MODE: "true", EMAIL_DELIVERY: "resend" };
+    expect(() => parseEnv(staging)).toThrow("STAGING_ALLOWED_EMAILS");
+    const tester = { ...staging, STAGING_ALLOWED_EMAILS: "Tester@example.com", STAGING_ACCESS_CODE: "local-test-invite-code" };
+    expect(() => parseEnv(tester)).toThrow("RESEND_API_KEY");
+    const env = parseEnv({ ...tester, EMAIL_FROM: "staging@example.com", RESEND_API_KEY: "test-key" });
+    expect(env.stagingAllowedEmails).toEqual(["tester@example.com"]);
+    expect(env.DEMO_ENABLED).toBe(false);
+  });
 });

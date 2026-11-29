@@ -1,5 +1,10 @@
 import { ApolloError, gql, useMutation } from "@apollo/client";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Lock } from "lucide-react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { EyeSlashIcon as EyeOff } from "@phosphor-icons/react/dist/csr/EyeSlash";
+import { SpinnerGapIcon as Loader2 } from "@phosphor-icons/react/dist/csr/SpinnerGap";
+import { LockSimpleIcon as Lock } from "@phosphor-icons/react/dist/csr/LockSimple";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Layout from "../components/layout/Layout";
@@ -49,7 +54,7 @@ export default function ResetPasswordPage() {
           <div className="card auth-card" aria-label="Choose a new password">
             <div className="card-body">
               <form className="stack" onSubmit={handleSubmit} noValidate>
-                <h2 className="auth-heading">Choose a new password</h2>
+                <h1 className="auth-heading">Choose a new password</h1>
                 <p className="hint auth-subtext">
                   {token ? "Use a fresh password for your Tablio account." : "This reset link is missing a token."}
                 </p>

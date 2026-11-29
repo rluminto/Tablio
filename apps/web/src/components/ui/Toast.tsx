@@ -1,4 +1,8 @@
-import { AlertCircle, CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { InfoIcon as Info } from "@phosphor-icons/react/dist/csr/Info";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
+import { XCircleIcon as XCircle } from "@phosphor-icons/react/dist/csr/XCircle";
 import {
   ReactNode,
   createContext,

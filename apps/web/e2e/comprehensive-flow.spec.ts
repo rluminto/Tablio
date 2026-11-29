@@ -74,18 +74,18 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
 
   // --- 5. Alice creates a Group ---
   await alicePage.getByRole('link', { name: 'Groups' }).click();
-  await expect(alicePage.getByRole('heading', { name: /organize recurring splits/i })).toBeVisible();
+  await expect(alicePage.getByRole('heading', { name: 'Your groups' })).toBeVisible();
+  await alicePage.getByRole('button', { name: 'New group' }).click();
 
   await alicePage.getByPlaceholder(/Weekend trip/i).fill('E2E Group Trip');
   await alicePage.getByRole('button', { name: 'Create group' }).click();
 
   // Wait for the group to be created
-  await expect(alicePage.locator('.group-card-name', { hasText: 'E2E Group Trip' })).toBeVisible({ timeout: 15000 });
+  await expect(alicePage.getByRole('heading', { name: 'E2E Group Trip' })).toBeVisible({ timeout: 15000 });
 
   // Add a guest member so the bill has someone to split with.
-  await alicePage.getByLabel('Select group').selectOption({ index: 1 });
-  await alicePage.getByLabel('Member name').fill('Charlie');
-  await alicePage.getByRole('button', { name: 'Add member' }).click();
+  await alicePage.getByLabel('Guest name').fill('Charlie');
+  await alicePage.getByRole('button', { name: 'Add guest' }).click();
   await expect(alicePage.locator('.participant-name', { hasText: 'Charlie' })).toBeVisible({ timeout: 15000 });
 
   await alicePage.getByRole('button', { name: 'Create invite code' }).click();
@@ -93,17 +93,17 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   await expect(codeField).toBeVisible();
   const code = await codeField.inputValue();
   await bobPage.getByRole('link', { name: 'Groups' }).click();
+  await bobPage.getByRole('button', { name: 'Join a group' }).click();
   await bobPage.getByLabel('Group invite code').fill(code);
   await bobPage.getByRole('button', { name: 'Join group' }).click();
-  await expect(bobPage.locator('.group-card-name', { hasText: 'E2E Group Trip' })).toBeVisible();
+  await expect(bobPage.getByRole('heading', { name: 'E2E Group Trip' })).toBeVisible();
 
   // --- 6. Alice creates a new Bill in the group ---
-  await alicePage.getByRole('link', { name: 'Dashboard', exact: true }).click();
-  await alicePage.getByRole('main').getByRole('button', { name: /new bill/i }).click();
+  await alicePage.getByRole('main').getByRole('button', { name: 'New bill', exact: true }).click();
   
   await alicePage.getByPlaceholder('e.g. Dinner at Luigi\'s').fill('Test E2E Bill');
   
-  await alicePage.getByLabel(/Group \(optional\)/i).selectOption({ label: 'E2E Group Trip (3 people)' });
+  await expect(alicePage.getByLabel(/Group \(optional\)/i).locator('option:checked')).toHaveText('E2E Group Trip (3 people)');
 
   await alicePage.getByRole('button', { name: 'Create Bill' }).click();
 
@@ -132,7 +132,7 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
   await expect(alicePage.getByRole('heading', { name: 'Test E2E Bill' })).toBeVisible();
   await expect(alicePage.getByText('Who pays whom')).toBeVisible();
   await expect(alicePage.getByText('Charlie').first()).toBeVisible();
-  await expect(alicePage.locator('.summary-hero-copy strong')).toHaveText('$59.40');
+  await expect(alicePage.locator('.summary-total-card .bill-summary-card-header strong')).toHaveText('$59.40');
   await expect(alicePage.locator('.summary-breakdown-total strong')).toHaveCount(3);
   const balances = await alicePage.locator('.summary-breakdown-total strong').allTextContents();
   expect(balances.sort()).toEqual(['$19.79', '$19.80', '$19.81']);
@@ -140,6 +140,9 @@ test('Comprehensive User Flow: Auth, Friends, Groups, and Splitting a Bill', asy
     .filter({ hasText: 'Owes share' }).locator('.summary-breakdown-total strong').allTextContents();
   await expect(alicePage.locator('.settlement-flow-amount')).toHaveCount(2);
   expect((await alicePage.locator('.settlement-flow-amount').allTextContents()).sort()).toEqual(debtorBalances.sort());
+
+  await alicePage.getByRole('button', { name: 'Confirm my share' }).click();
+  await expect(alicePage.getByRole('button', { name: 'Undo confirmation' })).toBeVisible();
 
   // Alice is the payer, so she can close the bill after reviewing the payback plan.
   await alicePage.getByRole('button', { name: /settle anyway/i }).click();
@@ -189,8 +192,8 @@ for (const mobile of [false, true]) {
       if (new URL(request.url()).pathname === '/api/receipts/scan') scans.push(request.method());
     });
     try {
-      await page.goto('/auth');
-      await page.getByRole('button', { name: 'Try demo account' }).click();
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Try the demo' }).click();
       const examples = page.getByRole('region', { name: 'Try a receipt' });
       const deli = examples.getByRole('link', { name: 'Deli lunch One-cent difference' });
       await expect(deli).toBeVisible();
@@ -202,12 +205,20 @@ for (const mobile of [false, true]) {
 
       const receipt = page.getByRole('region', { name: 'Preloaded receipt' });
       await expect(receipt).toBeFocused();
+      await expect(page.getByText('No items yet', { exact: true })).toBeHidden();
+      await expect(page.getByText('Current total', { exact: true })).toBeHidden();
       const mismatch = receipt.getByText(/differs from the grand total by \$0\.01/);
       await expect(mismatch).toBeInViewport();
       const warningBounds = await mismatch.boundingBox();
       const navigationBounds = await page.locator('.app-topbar').boundingBox();
       expect(warningBounds!.y).toBeGreaterThanOrEqual(navigationBounds!.y + navigationBounds!.height);
-      await expect(receipt.getByText('Calculated total $23.20')).toBeVisible();
+      const totals = receipt.locator('.receipt-comparison');
+      await expect(totals).toContainText('Printed total');
+      await expect(totals).toContainText('$23.21');
+      await expect(totals).toContainText('Calculated total');
+      await expect(totals).toContainText('$23.20');
+      await expect(totals).toContainText('Difference');
+      await expect(totals).toContainText('$0.01');
       const add = receipt.getByRole('button', { name: 'Add receipt to bill' });
       await expect(add).toBeDisabled();
       const total = receipt.getByRole('textbox', { name: 'Grand total' });
@@ -229,10 +240,10 @@ for (const mobile of [false, true]) {
         await page.keyboard.press('Enter');
       }
       await expect(page.getByText('Who pays whom')).toBeVisible();
-      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$23.20');
+      await expect(page.locator('.summary-total-card .bill-summary-card-header strong')).toHaveText('$23.20');
       await expect(page.locator('.settlement-flow-amount')).toHaveCount(2);
       await page.reload();
-      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$23.20');
+      await expect(page.locator('.summary-total-card .bill-summary-card-header strong')).toHaveText('$23.20');
 
       await page.goto('/dashboard');
       await expect(examples.getByRole('link', { name: 'Deli lunch Receipt added' })).toHaveAttribute('href', /\/summary$/);
@@ -241,7 +252,7 @@ for (const mobile of [false, true]) {
       await expect(total).toHaveValue('18.47');
       await add.click();
       await summary.click();
-      await expect(page.locator('.summary-hero-copy strong')).toHaveText('$18.47');
+      await expect(page.locator('.summary-total-card .bill-summary-card-header strong')).toHaveText('$18.47');
       expect(scans).toEqual([]);
     } finally {
       await context.close();

@@ -1,5 +1,6 @@
-import { AlertTriangle } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
+import { useCallback, useRef, useState } from "react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -12,10 +13,6 @@ interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-/**
- * Accessible confirmation dialog using the native <dialog> element.
- * Focus-traps automatically and restores focus on close.
- */
 export default function ConfirmDialog({
   open,
   title,
@@ -26,90 +23,37 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement>(null);
-  const instanceId = useId();
-  const titleId = `confirm-dialog-title-${instanceId}`;
-  const descId = `confirm-dialog-desc-${instanceId}`;
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (open && !dialog.open) {
-      dialog.showModal();
-      // Focus cancel button by default (safe action)
-      cancelBtnRef.current?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  // Close on Escape — native <dialog> handles this, but we need to sync state
-  const handleCancel = useCallback(
-    (e: React.SyntheticEvent) => {
-      e.preventDefault();
-      onCancel();
-    },
-    [onCancel],
-  );
-
-  // Close on backdrop click
-  const handleBackdropClick = useCallback(
-    (e: React.MouseEvent<HTMLDialogElement>) => {
-      if (e.target === dialogRef.current) {
-        onCancel();
-      }
-    },
-    [onCancel],
-  );
-
-  if (!open) return null;
+  const trigger = useRef<HTMLElement | null>(null);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="confirm-dialog"
-      onCancel={handleCancel}
-      onClick={handleBackdropClick}
-      aria-labelledby={titleId}
-      aria-describedby={description ? descId : undefined}
-    >
-      <div className="confirm-dialog-content" onClick={(e) => e.stopPropagation()}>
-        <div className="confirm-dialog-header">
-          {variant === "danger" && (
-            <div className="confirm-dialog-icon danger">
-              <AlertTriangle size={24} />
-            </div>
-          )}
-          <h2 id={titleId} className="confirm-dialog-title">
-            {title}
-          </h2>
-        </div>
-        {description && (
-          <p id={descId} className="confirm-dialog-description">
-            {description}
-          </p>
-        )}
-        <div className="confirm-dialog-actions">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="ghost"
-            onClick={onCancel}
-          >
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
-            className={variant === "danger" ? "primary danger" : "primary"}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </dialog>
+    <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="create-bill-overlay" />
+        <AlertDialog.Content
+          className="confirm-dialog"
+          {...(!description ? { "aria-describedby": undefined } : {})}
+          onOpenAutoFocus={() => {
+            trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            trigger.current?.focus();
+          }}
+        >
+          <div className="confirm-dialog-header">
+            {variant === "danger" && <WarningIcon size={22} aria-hidden="true" className="error" />}
+            <AlertDialog.Title className="confirm-dialog-title">{title}</AlertDialog.Title>
+          </div>
+          {description && <AlertDialog.Description className="confirm-dialog-description">{description}</AlertDialog.Description>}
+          <div className="confirm-dialog-actions">
+            <AlertDialog.Cancel className="ghost">{cancelLabel}</AlertDialog.Cancel>
+            <button type="button" className={variant === "danger" ? "primary danger" : "primary"} onClick={onConfirm}>
+              {confirmLabel}
+            </button>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
 

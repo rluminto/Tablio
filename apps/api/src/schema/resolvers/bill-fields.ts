@@ -23,6 +23,14 @@ type ItemParent = PrismaItem & {
 
 export const billFieldResolvers = {
   Bill: {
+    totalCents: async (parent: BillParent, _args: unknown, ctx: Context) => {
+      const [items, adjustments] = await Promise.all([
+        parent.items ?? ctx.prisma.item.findMany({ where: { billId: parent.id } }),
+        parent.adjustments ?? ctx.prisma.adjustment.findMany({ where: { billId: parent.id } }),
+      ]);
+      return items.reduce((total, item) => total + item.quantity * item.unitPriceCents, 0) +
+        adjustments.reduce((total, adjustment) => total + (adjustment.type === "DISCOUNT" ? -adjustment.amountCents : adjustment.amountCents), 0);
+    },
     items: (parent: BillParent, _args: unknown, ctx: Context) =>
       parent.items ?? ctx.prisma.item.findMany({ where: { billId: parent.id } }),
     participants: (parent: BillParent, _args: unknown, ctx: Context) =>

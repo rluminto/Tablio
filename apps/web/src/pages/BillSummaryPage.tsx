@@ -1,20 +1,18 @@
 import { useMutation, useQuery } from "@apollo/client";
 import { computeBillTotals, distributeProportional } from "@tablio/shared";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Calculator,
-  Check,
-  CheckCircle,
-  Copy,
-  CreditCard,
-  Edit3,
-  Lock,
-  Receipt,
-  RefreshCw,
-  Share2,
-  Users,
-} from "lucide-react";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CalculatorIcon as Calculator } from "@phosphor-icons/react/dist/csr/Calculator";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { CreditCardIcon as CreditCard } from "@phosphor-icons/react/dist/csr/CreditCard";
+import { PencilSimpleIcon as Edit3 } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { LockSimpleIcon as Lock } from "@phosphor-icons/react/dist/csr/LockSimple";
+import { ReceiptIcon as Receipt } from "@phosphor-icons/react/dist/csr/Receipt";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ShareNetworkIcon as Share2 } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import { useMemo } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
@@ -22,6 +20,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useRefetchOnFocus } from "../lib/useRefetchOnFocus";
 import Layout from "../components/layout/Layout";
 import Badge from "../components/ui/Badge";
+import BillStatus from "../components/ui/BillStatus";
 import Button from "../components/ui/Button";
 import ConfirmDialog, { useConfirm } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
@@ -86,9 +85,6 @@ export default function BillSummaryPage() {
   const canRecordGuestPayments = !!user && bill?.createdBy === user.id && !payer?.userId;
   const allConfirmed = bill?.participants.every((participant) => participant.confirmedAt) ?? false;
   const confirmedCount = bill?.participants.filter((participant) => participant.confirmedAt).length ?? 0;
-  const confirmedPercent = bill?.participants.length
-    ? Math.round((confirmedCount / bill.participants.length) * 100)
-    : 0;
   const shareUrl = typeof window !== "undefined" ? `${window.location.origin}/bill/${id}` : `/bill/${id}`;
 
   const format = (cents: number) => formatCurrency(cents, bill?.currency);
@@ -108,10 +104,6 @@ export default function BillSummaryPage() {
 
   const totalCents = subtotalCents + adjustmentsCents;
 
-  const settlementTotalCents = useMemo(
-    () => bill?.settlements.reduce((sum, settlement) => sum + settlement.amountCents, 0) ?? 0,
-    [bill?.settlements],
-  );
 
   const participantMap = useMemo(() => {
     return new Map((bill?.participants ?? []).map((participant) => [participant.id, participant]));
@@ -266,17 +258,7 @@ export default function BillSummaryPage() {
 
           <div className="bill-title-area">
             <h1 className="bill-title-text">{bill.title}</h1>
-            <Badge tone={isFinalized ? "success" : "accent"} className="summary-status-badge">
-              {isFinalized ? (
-                <>
-                  <Lock size={12} /> Settled
-                </>
-              ) : (
-                <>
-                  <RefreshCw size={12} /> Active
-                </>
-              )}
-            </Badge>
+            <BillStatus status={bill.status} />
           </div>
 
           <div className="header-actions">
@@ -306,34 +288,9 @@ export default function BillSummaryPage() {
 
         <div className="summary-workspace-grid">
           <div className="summary-workspace-main">
-            <section className="summary-hero-panel">
-              <div className="summary-hero-copy">
-                <span className="panel-kicker">Total bill</span>
-                <strong>{format(totalCents)}</strong>
-                <p>
-                  {bill.items.length} {bill.items.length === 1 ? "item" : "items"} split across{" "}
-                  {bill.participants.length} {bill.participants.length === 1 ? "person" : "people"}.
-                </p>
-              </div>
-              <div className="summary-hero-metrics" aria-label="Summary metrics">
-                <div>
-                  <span>Paid by</span>
-                  <strong>{payer?.displayName ?? "Not set"}</strong>
-                </div>
-                <div>
-                  <span>Payback total</span>
-                  <strong>{format(settlementTotalCents)}</strong>
-                </div>
-                <div>
-                  <span>Confirmed</span>
-                  <strong>{confirmedPercent}%</strong>
-                </div>
-              </div>
-            </section>
-
             <section className="bill-section-v2 settlement-section-v2 summary-priority-section" aria-live="polite">
               <div className="section-label">
-                <Calculator size={16} /> Who pays whom
+                <h2>Who pays whom</h2>
                 {computing && (
                   <span className="settlement-computing">
                     <RefreshCw size={12} className="spin" /> Updating...
@@ -434,7 +391,7 @@ export default function BillSummaryPage() {
             {bill.items.length > 0 && personBreakdown.length > 0 && (
               <section className="bill-section-v2 breakdown-section">
                 <div className="section-label">
-                  <Users size={16} /> Per-person breakdown
+                  <h2>Confirmations and shares</h2>
                   <span className="confirmed-count">
                     {confirmedCount}/{bill.participants.length} confirmed
                   </span>
@@ -466,8 +423,9 @@ export default function BillSummaryPage() {
                           </div>
                           <div className="summary-breakdown-total">
                             <strong>{format(total)}</strong>
-                            {isConfirmed && <Badge tone="success">Done</Badge>}
+                            {isConfirmed && <Badge tone="success">Confirmed</Badge>}
                           </div>
+                          <CaretDownIcon size={16} className="summary-breakdown-caret" aria-hidden="true" />
                         </summary>
 
                         <div className="summary-breakdown-details">
@@ -495,7 +453,7 @@ export default function BillSummaryPage() {
                           {canToggle && (
                             <Button
                               type="button"
-                              variant={isConfirmed ? "secondary" : "primary"}
+                              variant={isMe && !isConfirmed ? "primary" : "secondary"}
                               size="sm"
                               className="summary-confirm-btn"
                               onClick={(event) => {
@@ -506,10 +464,10 @@ export default function BillSummaryPage() {
                             >
                               <Check size={14} />
                               {isConfirmed
-                                ? "Undo done"
+                                ? "Undo confirmation"
                                 : isMe
-                                ? "I'm done"
-                                : `Mark ${participant.displayName} done`}
+                                ? "Confirm my share"
+                                : `Confirm ${participant.displayName}’s share`}
                             </Button>
                           )}
                         </div>
@@ -528,7 +486,6 @@ export default function BillSummaryPage() {
                   <span className="panel-kicker">Bill total</span>
                   <strong>{format(totalCents)}</strong>
                 </div>
-                <Badge tone={isFinalized ? "success" : "info"}>{isFinalized ? "Locked" : "Open"}</Badge>
               </div>
 
               <div className="summary-total-rows">
@@ -548,7 +505,7 @@ export default function BillSummaryPage() {
               </div>
             </section>
 
-            <section className="bill-progress-card summary-ready-card">
+            {!isFinalized && <section className="bill-progress-card summary-ready-card">
               <div className="bill-progress-top">
                 <span>Ready to close</span>
                 <strong>{readinessComplete}/{readinessSteps.length}</strong>
@@ -565,7 +522,7 @@ export default function BillSummaryPage() {
                   </div>
                 ))}
               </div>
-            </section>
+            </section>}
 
             {!user?.isDemo && <section className="bill-context-card summary-share-card">
               <div className="section-label">
@@ -591,7 +548,7 @@ export default function BillSummaryPage() {
                   <CheckCircle size={18} />
                   <div>
                     <strong>This bill is settled</strong>
-                    <span>No more edits are available.</span>
+                    <p>Edits are closed.</p>
                   </div>
                 </div>
               ) : !settlementReady ? (

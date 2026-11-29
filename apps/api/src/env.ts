@@ -28,8 +28,13 @@ const EnvSchema = z.object({
   APP_BASE_URL: z.string().url().default("http://localhost:5173"),
   ENABLE_GRAPHQL_WS: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).optional(),
-  EMAIL_DELIVERY: z.enum(["disabled", "log", "smtp"]).default("log"),
+  EMAIL_DELIVERY: z.enum(["disabled", "log", "smtp", "resend"]).default("log"),
   EMAIL_FROM: z.string().optional(),
+  RESEND_API_KEY: z.string().trim().min(1).optional(),
+  STAGING_MODE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  STAGING_ALLOWED_EMAILS: z.string().optional(),
+  STAGING_ACCESS_CODE: z.string().optional(),
+  DEMO_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
   SMTP_SECURE: z
@@ -45,7 +50,7 @@ const EnvSchema = z.object({
   RECEIPT_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(12),
 });
 
-export type Env = z.infer<typeof EnvSchema> & { allowedOriginsList: string[] };
+export type Env = z.infer<typeof EnvSchema> & { allowedOriginsList: string[]; stagingAllowedEmails: string[] };
 
 export function parseEnv(input: NodeJS.ProcessEnv): Env {
   const result = EnvSchema.safeParse({
@@ -59,6 +64,19 @@ export function parseEnv(input: NodeJS.ProcessEnv): Env {
     throw new Error(`Invalid environment settings: ${keys.join(", ")}`);
   }
   const parsed = result.data;
+  const stagingAllowedEmails = [...new Set((parsed.STAGING_ALLOWED_EMAILS ?? "")
+    .split(",").map((email) => email.trim().toLowerCase()).filter(Boolean))];
+  if (parsed.STAGING_MODE) {
+    if (!stagingAllowedEmails.length || !stagingAllowedEmails.every((email) => z.email().safeParse(email).success)) {
+      throw new Error("STAGING_ALLOWED_EMAILS must contain valid tester email addresses");
+    }
+    if (!parsed.STAGING_ACCESS_CODE || parsed.STAGING_ACCESS_CODE.length < 16) {
+      throw new Error("STAGING_ACCESS_CODE must be at least 16 characters");
+    }
+    if (parsed.EMAIL_DELIVERY === "disabled" || parsed.ENABLE_GRAPHQL_WS) {
+      throw new Error("Staging requires account email delivery and GraphQL WebSockets disabled");
+    }
+  }
   const production = parsed.NODE_ENV === "production";
   const origin = httpOrigin(parsed.APP_BASE_URL, production);
   if (!origin) throw new Error("APP_BASE_URL must be an HTTP origin, with public HTTPS required in production");
@@ -71,7 +89,7 @@ export function parseEnv(input: NodeJS.ProcessEnv): Env {
       throw new Error("JWT_SECRET must be a randomly generated value in production");
     }
     if (parsed.EMAIL_DELIVERY === "log") {
-      throw new Error("EMAIL_DELIVERY must be disabled or smtp in production");
+      throw new Error("EMAIL_DELIVERY cannot be log in production");
     }
     if (parsed.ERROR_WEBHOOK_URL && new URL(parsed.ERROR_WEBHOOK_URL).protocol !== "https:") {
       throw new Error("ERROR_WEBHOOK_URL must use HTTPS in production");
@@ -86,6 +104,9 @@ export function parseEnv(input: NodeJS.ProcessEnv): Env {
       throw new Error("SMTP_USER and SMTP_PASS must be provided together");
     }
   }
+  if (parsed.EMAIL_DELIVERY === "resend" && (!parsed.EMAIL_FROM?.trim() || !parsed.RESEND_API_KEY)) {
+    throw new Error("EMAIL_FROM and RESEND_API_KEY are required when EMAIL_DELIVERY=resend");
+  }
 
   const allowedOriginsList = new Set([origin]);
   for (const entry of (parsed.ALLOWED_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean)) {
@@ -93,7 +114,7 @@ export function parseEnv(input: NodeJS.ProcessEnv): Env {
     if (!allowedOrigin) throw new Error("ALLOWED_ORIGINS must contain explicit HTTP origins, with HTTPS required in production");
     allowedOriginsList.add(allowedOrigin);
   }
-  return { ...parsed, APP_BASE_URL: origin, allowedOriginsList: [...allowedOriginsList] };
+  return { ...parsed, DEMO_ENABLED: parsed.DEMO_ENABLED && !parsed.STAGING_MODE, APP_BASE_URL: origin, allowedOriginsList: [...allowedOriginsList], stagingAllowedEmails };
 }
 
 export const env = parseEnv(process.env);

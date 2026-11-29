@@ -46,5 +46,6 @@ test.describe("keyboard accessibility", () => {
 
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "New Bill" })).toBeHidden();
+    await expect(page.getByRole("main").getByRole("button", { name: /new bill/i })).toBeFocused();
   });
 });

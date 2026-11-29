@@ -1,5 +1,8 @@
 import { ApolloError, gql, useMutation } from "@apollo/client";
-import { AlertCircle, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { SpinnerGapIcon as Loader2 } from "@phosphor-icons/react/dist/csr/SpinnerGap";
+import { EnvelopeSimpleIcon as Mail } from "@phosphor-icons/react/dist/csr/EnvelopeSimple";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import Layout from "../components/layout/Layout";
@@ -49,7 +52,7 @@ export default function ForgotPasswordPage() {
           <div className="card auth-card" aria-label="Password reset request">
             <div className="card-body">
               <form className="stack" onSubmit={handleSubmit} noValidate>
-                <h2 className="auth-heading">Reset your password</h2>
+                <h1 className="auth-heading">Reset your password</h1>
                 <p className="hint auth-subtext">Enter your account email and we will send a secure reset link.</p>
 
                 <div className="field">

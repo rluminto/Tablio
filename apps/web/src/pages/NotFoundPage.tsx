@@ -1,4 +1,5 @@
-import { Home, Search } from "lucide-react";
+import { HouseIcon as Home } from "@phosphor-icons/react/dist/csr/House";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { Link } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, codex/tablio-demo-phase-1]
+    branches: [main, develop, codex/tablio-demo-phase-1, codex/tablio-staging]
   pull_request:
     branches: [main, develop, codex/tablio-demo-phase-1]
 

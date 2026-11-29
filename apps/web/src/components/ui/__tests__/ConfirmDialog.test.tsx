@@ -2,16 +2,6 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import ConfirmDialog from "../ConfirmDialog";
 
-// Mock HTMLDialogElement.showModal/close — jsdom doesn't support these natively
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  });
-  HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
-    this.removeAttribute("open");
-  });
-});
-
 describe("ConfirmDialog", () => {
   const defaultProps = {
     open: true,
@@ -28,8 +18,8 @@ describe("ConfirmDialog", () => {
   });
 
   it("renders nothing when closed", () => {
-    const { container } = render(<ConfirmDialog {...defaultProps} open={false} />);
-    expect(container.querySelector("dialog")).not.toBeInTheDocument();
+    render(<ConfirmDialog {...defaultProps} open={false} />);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("calls onConfirm when confirm button clicked", () => {
@@ -60,11 +50,9 @@ describe("ConfirmDialog", () => {
 
   it("has correct aria attributes", () => {
     render(<ConfirmDialog {...defaultProps} />);
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("alertdialog", { name: "Delete item?", description: "This action cannot be undone." });
     const labelledBy = dialog.getAttribute("aria-labelledby");
     const describedBy = dialog.getAttribute("aria-describedby");
-    expect(labelledBy).toMatch(/^confirm-dialog-title-/);
-    expect(describedBy).toMatch(/^confirm-dialog-desc-/);
     // Verify the referenced elements exist
     expect(document.getElementById(labelledBy!)).toBeInTheDocument();
     expect(document.getElementById(describedBy!)).toBeInTheDocument();

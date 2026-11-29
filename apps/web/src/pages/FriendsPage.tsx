@@ -1,5 +1,10 @@
 import { useMutation, useQuery } from "@apollo/client";
-import { Check, Mail, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { EnvelopeSimpleIcon as Mail } from "@phosphor-icons/react/dist/csr/EnvelopeSimple";
+import { UserMinusIcon as UserMinus } from "@phosphor-icons/react/dist/csr/UserMinus";
+import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/dist/csr/UserPlus";
+import { UsersIcon as Users } from "@phosphor-icons/react/dist/csr/Users";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import Layout from "../components/layout/Layout";
@@ -8,7 +13,7 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import ConfirmDialog, { useConfirm } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
-import LoadingSpinner from "../components/ui/LoadingSpinner";
+import Skeleton from "../components/ui/Skeleton";
 import PageHeader from "../components/ui/PageHeader";
 import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../lib/auth-context";
@@ -223,7 +228,7 @@ export default function FriendsPage() {
             badge={<Badge tone="info">{friends.length}</Badge>}
           >
             {friendsLoading && !friends.length && (
-              <LoadingSpinner message="Loading friends..." />
+              <div className="route-loading" role="status" aria-label="Loading friends"><Skeleton /><Skeleton /></div>
             )}
             {friendsError && (
               <div className="error-box" role="alert">

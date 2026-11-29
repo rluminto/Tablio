@@ -14,6 +14,8 @@ pnpm test:e2e:live
 
 Use `pnpm audit:prod` to fail the release on known production dependency advisories. `pnpm verify` includes that audit plus the no-database smoke gate: lint, typecheck, unit tests, production builds, smoke browser e2e, automated axe checks, keyboard/focus checks, responsive checks, and runtime console/page-error checks. Use `pnpm db:check` to confirm `DATABASE_URL` is reachable and all Prisma migrations are applied, then run `pnpm test:db` and `pnpm test:e2e:live` before production releases.
 
+GitHub Actions runs the audit, unit and database tests, production build, receipt fixture checks, and full Chromium suite on the release branch and on pushes and pull requests targeting `main` or `develop`. It uses a disposable PostgreSQL service and mocked Gemini responses. A browser failure or flaky retry fails CI and attaches the Playwright report.
+
 ## Environment
 
 API:

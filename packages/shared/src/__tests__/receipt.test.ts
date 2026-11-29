@@ -23,4 +23,24 @@ describe("receipt reconciliation", () => {
     expect(reconcileReceipt({ ...receipt, totalCents: null }, "USD")).toMatchObject({ exact: false, totalDeltaCents: null });
     expect(reconcileReceipt(receipt, "EUR")).toMatchObject({ exact: false, currencyMatches: false });
   });
+
+  it("retains duplicate lines and counts complimentary items without changing cents", () => {
+    const items = [
+      { name: "Tea", quantity: 1, lineTotalCents: 125 },
+      { name: "Tea", quantity: 1, lineTotalCents: 125 },
+      { name: "Water", quantity: 1, lineTotalCents: 0 },
+    ];
+    const result = reconcileReceipt({ ...receipt, items, discountCents: 0, subtotalCents: 250, totalCents: 306 }, "USD");
+    expect(result).toMatchObject({ exact: true, lineSumCents: 250, subtotalDeltaCents: 0, totalDeltaCents: 0 });
+  });
+
+  it("keeps missing data distinct from a printed zero", () => {
+    expect(reconcileReceipt({ ...receipt, taxCents: null, totalCents: 470 }, "USD")).toMatchObject({
+      exact: false, subtotalDeltaCents: 0, totalDeltaCents: null,
+    });
+    expect(reconcileReceipt({ ...receipt, taxCents: 0, totalCents: 470 }, "USD").exact).toBe(true);
+    expect(reconcileReceipt({ ...receipt, items: [{ ...receipt.items[0], quantity: null }] }, "USD")).toMatchObject({
+      exact: false, hasMissingItems: true, subtotalDeltaCents: 0, totalDeltaCents: 0,
+    });
+  });
 });
